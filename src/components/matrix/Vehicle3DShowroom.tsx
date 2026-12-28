@@ -216,6 +216,14 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     const isXAxisLongitudinal = dimX > dimY && dimX > dimZ;
     const isYAxisLongitudinal = dimY > dimX && dimY > dimZ;
     const meshLowerName = (paintMesh.name || '').toLowerCase();
+    const matLowerName = (
+      Array.isArray(paintMesh.material)
+        ? paintMesh.material[0]?.name || ''
+        : (paintMesh.material as THREE.Material | null)?.name || ''
+    ).toLowerCase();
+    const isGti5dBodySplit = meshLowerName.includes('gti5d_body_split');
+    const isGti5dDoor = meshLowerName.includes('gti5d_door_');
+    const isGti5dTrunk = meshLowerName.includes('gti5d_trunk');
     const isGolfDoorFrameTrim = meshLowerName.includes('phong11sg1');
     const isGolfPianoBlackTrim = meshLowerName.includes('phong10sg1');
     const isGolfGlassOrLight =
@@ -223,6 +231,22 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       meshLowerName.includes('phong5sg1') ||
       meshLowerName.includes('phong6sg1') ||
       meshLowerName.includes('phong13sg1');
+    const isG87WindowOrLight =
+      matLowerName.includes('m2coupeg87') &&
+      (matLowerName.includes('window_material') ||
+        matLowerName.includes('lighta_material') ||
+        matLowerName.includes('lightemissivea_material'));
+    const isSw4FrontDoor =
+      meshLowerName.includes('toyota_fortuner_') &&
+      (meshLowerName.includes('fl_door') || meshLowerName.includes('rf_door')) &&
+      meshLowerName.includes('carpaint');
+    const isSw4LightsSplit =
+      meshLowerName.includes('toyota_fortuner_ex_lights') &&
+      (meshLowerName.includes('light_glass') || meshLowerName.includes('ext_light'));
+    const isSw4WindowsSplit =
+      meshLowerName.includes('toyota_fortuner_ex_carpaint') &&
+      meshLowerName.includes('windows_0');
+    const isOpticalOrGlassSplit = isGolfGlassOrLight || isG87WindowOrLight || isSw4LightsSplit || isSw4WindowsSplit;
 
     // 3. High-precision component classifier based on topological bounds
     const classifyComponent = (
@@ -236,6 +260,95 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       cy: number,
       cz: number
     ): string => {
+      // BMW M2 G87 (bmw_m2_g87.glb) merged Window & Light meshes: separate headlights, taillights, and each window
+      if (isG87WindowOrLight) {
+        if (minZ > 1.45 && minY > 0.45) {
+          return 'headlights';
+        }
+        if (maxZ < -1.75 && minY >= 0.65 && maxY <= 0.96) {
+          return 'taillights';
+        }
+        if (matLowerName.includes('window_material')) {
+          if (minZ > 0.10 && maxZ < 0.90 && minY >= 0.90 && Math.abs(cx) < 0.30) {
+            return 'windshield';
+          }
+          if (minZ > -1.80 && maxZ < -1.15 && minY >= 1.00 && Math.abs(cx) < 0.30) {
+            return 'rear_windshield';
+          }
+          if (minZ > -0.68 && maxZ < 0.45 && minY >= 0.88 && Math.abs(cx) > 0.55 && Math.abs(cx) < 0.82) {
+            return cx > 0 ? 'window_front_left' : 'window_front_right';
+          }
+          if (minZ > -1.30 && maxZ < -0.62 && minY >= 0.95 && Math.abs(cx) > 0.55) {
+            return cx > 0 ? 'window_rear_left' : 'window_rear_right';
+          }
+        }
+        return '__static__';
+      }
+
+      // Toyota SW4 Front Doors: separate exterior painted Mirror Cap (mirrors) from Door Skin
+      if (isSw4FrontDoor) {
+        if (
+          minX >= 0.03 &&
+          maxX <= 0.30 &&
+          minZ >= 0.24 &&
+          maxZ <= 0.43 &&
+          maxZ - minZ < 0.18 &&
+          maxX - minX < 0.26
+        ) {
+          return 'mirrors';
+        }
+        return meshLowerName.includes('fl_door') ? 'door_front_left' : 'door_front_right';
+      }
+
+      // Toyota SW4 Merged Lights: separate Front Headlights (X < 1.50) from Rear Taillights (X > 3.50, Z > 1.40)
+      if (isSw4LightsSplit) {
+        if (maxX < 1.50) return 'headlights';
+        if (minX > 3.50 && minZ > 1.40) return 'taillights';
+        return '__static__';
+      }
+
+      // Toyota SW4 Merged Body Windows: separate Windshield (X < 2.20) and Rear Quarter Windows (X > 3.00)
+      if (isSw4WindowsSplit) {
+        if (maxX < 2.20) return 'windshield';
+        if (minX > 3.00) return cy < 0 ? 'window_rear_left' : 'window_rear_right';
+        return '__static__';
+      }
+      // Golf GTI MK7 5-Door (vw_golf_gti_mk7.glb) Doors: separate ONLY protruding exterior door handles (door_cups)
+      // while keeping all flush door-skin triangles attached to the door panel
+      if (isGti5dDoor) {
+        const isFrontDoor = meshLowerName.includes('door_front_');
+        const maxAbsX = Math.max(Math.abs(minX), Math.abs(maxX));
+        const isHandle = isFrontDoor
+          ? minY >= -0.22 && maxY <= 0.02 && minZ >= 0.485 && maxZ <= 0.560 && maxAbsX > 0.885
+          : minY >= -1.14 && maxY <= -0.89 && minZ >= 0.530 && maxZ <= 0.595 && maxAbsX > 0.850;
+        if (isHandle) {
+          return 'door_cups';
+        }
+        if (meshLowerName.includes('door_front_left')) return 'door_front_left';
+        if (meshLowerName.includes('door_front_right')) return 'door_front_right';
+        if (meshLowerName.includes('door_rear_left')) return 'door_rear_left';
+        return 'door_rear_right';
+      }
+
+      // Golf GTI MK7 5-Door Trunk: separate Rear Spoiler (rear_spoiler) from Rear Hatch (trunk)
+      if (isGti5dTrunk) {
+        if (minZ >= 0.85 && maxZ <= 1.08 && minY >= -1.72) {
+          return 'rear_spoiler';
+        }
+        return 'trunk';
+      }
+
+      // Golf GTI MK7 5-Door (vw_golf_gti_mk7.glb) body shell in local Z-up, +Y-forward, -X=Left/Conductor
+      if (isGti5dBodySplit) {
+        if (minY > 0.75 && Math.abs(cx) > 0.60) {
+          return cx < 0 ? 'fender_left' : 'fender_right';
+        }
+        if (cz > 0.90 && cy < -0.50 && Math.abs(cx) < 0.55) {
+          return 'roof';
+        }
+        return cx < 0 ? 'quarter_left' : 'quarter_right';
+      }
+
       // Golf GTI MK7 Piano Black exterior trim mesh (phong10SG1):
       // Isolate ONLY the exterior side mirror housings (carcasas de espejos retrovisores)
       if (isGolfPianoBlackTrim) {
@@ -319,8 +432,24 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       }
 
       // 3. Golf GTI MK7 / BMW M2 G87 (Longitudinal Z, +Z = Front, +X = Left / Conductor, -X = Right / Acompañante)
-      // Rear spoiler / Clubsport wing
-      if (cz < -1.45 && cy > 1.15 && Math.abs(cx) < 0.60) return 'rear_spoiler';
+      // Side Mirror Caps inside G87 Paint_Material1 (|X| > 0.86, Y[0.82..1.08], Z[0.15..0.60])
+      if (
+        matLowerName.includes('m2coupeg87') &&
+        Math.abs(cx) > 0.86 &&
+        minY >= 0.82 &&
+        maxY <= 1.08 &&
+        minZ >= 0.15 &&
+        maxZ <= 0.60
+      ) {
+        return 'mirrors';
+      }
+      // Rear spoiler / Clubsport wing / G87 ducktail
+      if (
+        (cz < -1.45 && cy > 1.15 && Math.abs(cx) < 0.60) ||
+        (matLowerName.includes('m2coupeg87') && cz < -2.05 && minY >= 0.86 && maxY <= 1.10 && Math.abs(cx) < 0.65)
+      ) {
+        return 'rear_spoiler';
+      }
       // Roof panel
       if (cz > -1.55 && cz < -0.50 && cy > 1.18 && Math.abs(cx) < 0.60) return 'roof';
       // Trunk / Hatch / Portón Trasero
@@ -338,20 +467,20 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       // Door handles (Manijas de puerta independientes de la chapa de la puerta)
       if (
         minY >= 0.68 &&
-        maxY <= 0.78 &&
-        maxY - minY < 0.08 &&
-        minZ >= -0.50 &&
+        maxY <= 0.84 &&
+        maxY - minY < 0.09 &&
+        minZ >= -0.60 &&
         maxZ <= -0.20 &&
         Math.abs(cx) > 0.80
       ) {
         return 'door_cups';
       }
       // Rear Quarters & side body frame
-      if (minZ < -0.6) {
+      if (minZ < -0.65) {
         return cx > 0 ? 'quarter_left' : 'quarter_right';
       }
       // Front Doors (cx > 0 is Left / Conductor, cx < 0 is Right / Acompañante)
-      if (maxY < 0.98 && minZ >= -0.65 && maxZ <= 0.95) {
+      if (maxY <= 1.02 && minZ >= -0.65 && maxZ <= 0.95) {
         return cx > 0 ? 'door_front_left' : 'door_front_right';
       }
       return cz > 0 ? 'bumper_front' : 'bumper_rear';
@@ -436,7 +565,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
 
       // Clone authentic factory car paint material or specialized optical/glass finish
       let sourceMat = paintMesh.material as THREE.MeshStandardMaterial;
-      if (isGolfGlassOrLight) {
+      if (isOpticalOrGlassSplit) {
         if (panelId === 'headlights') {
           sourceMat = new THREE.MeshStandardMaterial({
             color: 0x0c0e14,
@@ -656,6 +785,36 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
               return;
             }
 
+            // 1a. Golf GTI MK7 5-Door (vw_golf_gti_mk7.glb) Pre-Tagged Exterior Panels & Glass
+            if (name.startsWith('gti5d_')) {
+              const glassMat = () =>
+                new THREE.MeshStandardMaterial({ color: 0x050609, roughness: 0.03, metalness: 0.20 });
+              if (name.includes('gti5d_hood')) { registerPanelMesh(mesh, 'hood'); return; }
+              if (name.includes('gti5d_bumper_front')) { registerPanelMesh(mesh, 'bumper_front'); return; }
+              if (name.includes('gti5d_bumper_rear')) { registerPanelMesh(mesh, 'bumper_rear'); return; }
+              if (name.includes('gti5d_trunk')) { paintMeshesToSplit.push(mesh); return; }
+              if (name.includes('gti5d_door_')) { paintMeshesToSplit.push(mesh); return; }
+              if (name.includes('gti5d_mirrors')) { registerPanelMesh(mesh, 'mirrors'); return; }
+              if (name.includes('gti5d_body_split')) { paintMeshesToSplit.push(mesh); return; }
+              if (name.includes('gti5d_headlights')) {
+                mesh.material = new THREE.MeshStandardMaterial({ color: 0x0c0e14, roughness: 0.08, metalness: 0.45 });
+                registerPanelMesh(mesh, 'headlights');
+                return;
+              }
+              if (name.includes('gti5d_taillights')) {
+                mesh.material = new THREE.MeshStandardMaterial({ color: 0x33050a, roughness: 0.12, metalness: 0.35 });
+                registerPanelMesh(mesh, 'taillights');
+                return;
+              }
+              if (name.includes('gti5d_windshield')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'windshield'); return; }
+              if (name.includes('gti5d_sunroof')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'sunroof'); return; }
+              if (name.includes('gti5d_rear_windshield')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'rear_windshield'); return; }
+              if (name.includes('gti5d_window_front_left')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_front_left'); return; }
+              if (name.includes('gti5d_window_front_right')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_front_right'); return; }
+              if (name.includes('gti5d_window_rear_left')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_rear_left'); return; }
+              if (name.includes('gti5d_window_rear_right')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_rear_right'); return; }
+            }
+
             // 1b. Golf GTI MK7 Rear Bumper Lower Reflectors (Static non-selectable reflectors)
             if (name.includes('bumperr_seta') && (name.includes('phong4sg1') || name.includes('phong5sg1'))) {
               mesh.material = new THREE.MeshStandardMaterial({
@@ -677,6 +836,75 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
             ) {
               paintMeshesToSplit.push(mesh);
               return;
+            }
+
+            // 1d. BMW M2 G87 (bmw_m2_g87.glb) Material-Based Routing (Carbon Roof, Paint, Merged Windows & Lights)
+            const matName = (
+              Array.isArray(mesh.material)
+                ? mesh.material[0]?.name || ''
+                : (mesh.material as THREE.Material | null)?.name || ''
+            ).toLowerCase();
+            if (matName.includes('m2coupeg87')) {
+              if (matName.includes('carbon2_material')) { registerPanelMesh(mesh, 'roof'); return; }
+              if (
+                matName.includes('paint_material') ||
+                matName.includes('window_material') ||
+                matName.includes('lighta_material') ||
+                matName.includes('lightemissivea_material')
+              ) {
+                paintMeshesToSplit.push(mesh);
+                return;
+              }
+            }
+
+            // 1e. BMW M2 F87 (bmw_m2.glb) Individual Windows & Non-Selectable Reflectors/Mirror Glass
+            if (name.includes('m2firby_')) {
+              const glassMat = () =>
+                new THREE.MeshStandardMaterial({ color: 0x050609, roughness: 0.03, metalness: 0.20 });
+              if (name.includes('doorglass_l')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_front_left'); return; }
+              if (name.includes('doorglass_r')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_front_right'); return; }
+              if (name.includes('sideglass_l')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_rear_left'); return; }
+              if (name.includes('sideglass_r')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_rear_right'); return; }
+              if (name.includes('backlight_toner')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'rear_windshield'); return; }
+              if (name.includes('xyeta_m2firby_nadpisi_0')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'windshield'); return; }
+              if (name.includes('bumper_r_m2firby_red_glass')) {
+                mesh.material = new THREE.MeshStandardMaterial({ color: 0x33050a, roughness: 0.15, metalness: 0.30 });
+                mesh.userData = { isPanel: false };
+                return;
+              }
+              if (name.includes('mirror_') && !name.includes('m2firby_body_0')) {
+                mesh.userData = { isPanel: false };
+                return;
+              }
+            }
+
+            // 1f. Toyota SW4 (toyota_sw4.glb) Individual Windows, Split Lights, Mirror Lenses & Front Door Mirror Separation
+            if (name.includes('toyota_fortuner_')) {
+              const glassMat = () =>
+                new THREE.MeshStandardMaterial({ color: 0x050609, roughness: 0.03, metalness: 0.20 });
+              // Block reflective mirror glass lenses and door mirror turn signal blinkers
+              if (name.includes('_mirror_0') || ((name.includes('fl_door') || name.includes('rf_door')) && name.includes('light_glass'))) {
+                mesh.userData = { isPanel: false };
+                return;
+              }
+              // Tailgate taillights (NOT headlights)
+              if (name.includes('bootdoor') && (name.includes('light_glass') || name.includes('ext_light'))) {
+                mesh.material = new THREE.MeshStandardMaterial({ color: 0x33050a, roughness: 0.12, metalness: 0.35 });
+                registerPanelMesh(mesh, 'taillights');
+                return;
+              }
+              // Merged front/rear lights -> topological splitter
+              if (name.includes('ex_lights') && (name.includes('light_glass') || name.includes('ext_light'))) {
+                paintMeshesToSplit.push(mesh);
+                return;
+              }
+              // Individual windows
+              if (name.includes('fl_door') && name.includes('windows_0')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_front_left'); return; }
+              if (name.includes('rf_door') && name.includes('windows_0')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_front_right'); return; }
+              if (name.includes('rl_door') && name.includes('windows_0')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_rear_left'); return; }
+              if (name.includes('rr_door') && name.includes('windows_0')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'window_rear_right'); return; }
+              if (name.includes('bootdoor') && name.includes('windows_0')) { mesh.material = glassMat(); registerPanelMesh(mesh, 'rear_windshield'); return; }
+              if (name.includes('ex_carpaint') && name.includes('windows_0')) { paintMeshesToSplit.push(mesh); return; }
             }
 
             // 2. Windows & Glass: Standardize to G87 Studio Blackout Glass (High Gloss, Zero Cabin Glare)
@@ -753,21 +981,23 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
               return;
             }
 
-            // 5. BMW M2 F87 (bmw_m2.glb) Isolated Meshes
-            if (name.includes('m2firby_hood')) { registerPanelMesh(mesh, 'hood'); return; }
-            if (name.includes('m2firby_bumper_f')) { registerPanelMesh(mesh, 'bumper_front'); return; }
-            if (name.includes('m2firby_bumper_r')) { registerPanelMesh(mesh, 'bumper_rear'); return; }
-            if (name.includes('m2firby_door_l')) { registerPanelMesh(mesh, 'door_front_left'); return; }
-            if (name.includes('m2firby_door_r')) { registerPanelMesh(mesh, 'door_front_right'); return; }
-            if (name.includes('m2firby_fender_l')) { registerPanelMesh(mesh, 'fender_left'); return; }
-            if (name.includes('m2firby_fender_r')) { registerPanelMesh(mesh, 'fender_right'); return; }
-            if (name.includes('m2firby_trunk')) { registerPanelMesh(mesh, 'trunk'); return; }
-            if (name.includes('m2firby_mirror')) { registerPanelMesh(mesh, 'mirrors'); return; }
+            // 5. BMW M2 F87 (bmw_m2.glb) Isolated Painted Body Meshes ONLY (exclude black rubber trim & interior cards)
+            if (name.includes('m2firby_hood') && name.includes('m2firby_body_0')) { registerPanelMesh(mesh, 'hood'); return; }
+            if (name.includes('m2firby_bumper_f') && name.includes('m2firby_body_0')) { registerPanelMesh(mesh, 'bumper_front'); return; }
+            if (name.includes('m2firby_bumper_r') && name.includes('m2firby_body_0')) { registerPanelMesh(mesh, 'bumper_rear'); return; }
+            if (name.includes('m2firby_door_l') && name.includes('m2firby_body_0')) { registerPanelMesh(mesh, 'door_front_left'); return; }
+            if (name.includes('m2firby_door_r') && name.includes('m2firby_body_0')) { registerPanelMesh(mesh, 'door_front_right'); return; }
+            if (name.includes('m2firby_fender_l') && name.includes('m2firby_body_0')) { registerPanelMesh(mesh, 'fender_left'); return; }
+            if (name.includes('m2firby_fender_r') && name.includes('m2firby_body_0')) { registerPanelMesh(mesh, 'fender_right'); return; }
+            if (name.includes('m2firby_trunk') && name.includes('m2firby_body_0')) { registerPanelMesh(mesh, 'trunk'); return; }
+            if (name.includes('m2firby_mirror') && name.includes('m2firby_body_0')) { registerPanelMesh(mesh, 'mirrors'); return; }
             if (name.includes('m2firby_body_m2firby_body_0')) { paintMeshesToSplit.push(mesh); return; }
 
-            // 6. Toyota SW4 Isolated Doors / Trunk / Roof / Split Body
-            if (name.includes('fl_door') && name.includes('carpaint')) { registerPanelMesh(mesh, 'door_front_left'); return; }
-            if (name.includes('rf_door') && name.includes('carpaint')) { registerPanelMesh(mesh, 'door_front_right'); return; }
+            // 6. Toyota SW4 Isolated Doors (front doors split mirror cap from door skin) / Trunk / Roof / Split Body
+            if ((name.includes('fl_door') || name.includes('rf_door')) && name.includes('carpaint')) {
+              paintMeshesToSplit.push(mesh);
+              return;
+            }
             if (name.includes('rl_door') && name.includes('carpaint')) { registerPanelMesh(mesh, 'door_rear_left'); return; }
             if (name.includes('rr_door') && name.includes('carpaint')) { registerPanelMesh(mesh, 'door_rear_right'); return; }
             if (name.includes('bootdoor') && name.includes('carpaint')) { registerPanelMesh(mesh, 'trunk'); return; }
