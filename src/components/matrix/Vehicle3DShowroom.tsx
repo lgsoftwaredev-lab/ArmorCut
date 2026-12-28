@@ -4,6 +4,8 @@ import React, { useEffect, useRef, useState, useCallback } from 'react';
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { STANDARD_PANELS } from '@/data/materialsAndPanels';
 import { RotateCw, Shield, Eye, Layers, Check, LayoutGrid, Sparkles } from 'lucide-react';
 
@@ -705,19 +707,26 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     setLoadError(null);
     panelRegistrationsRef.current.clear();
 
+    const dracoLoader = new DRACOLoader();
+    dracoLoader.setDecoderPath('/draco/');
+
     const loader = new GLTFLoader();
+    loader.setDRACOLoader(dracoLoader);
+    loader.setMeshoptDecoder(MeshoptDecoder);
     loader.load(
       vehicleModelPath,
       (gltf) => {
         const car = gltf.scene;
         carModelRef.current = car;
 
-        // Auto-scale model if scaled down by FBX 0.01 factor
+        // Auto-scale model to realistic automotive length (~4.4m) if exported in cm/mm or scaled down
         const rawBox = new THREE.Box3().setFromObject(car);
         const rawSize = rawBox.getSize(new THREE.Vector3());
         const maxDim = Math.max(rawSize.x, rawSize.y, rawSize.z);
-        if (maxDim < 1.0) {
-          car.scale.set(100, 100, 100);
+        if (maxDim > 0 && (maxDim < 1.0 || maxDim > 8.0)) {
+          const targetLength = 4.45;
+          const factor = targetLength / maxDim;
+          car.scale.multiplyScalar(factor);
           car.updateMatrixWorld(true);
         }
 
