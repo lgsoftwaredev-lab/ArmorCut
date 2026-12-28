@@ -7,6 +7,8 @@ import { PlusCarsMonogram } from '@/components/brand/PlusCarsBrand';
 
 export interface InitialJobData {
   vehicle?: string;
+  clientName?: string;
+  licensePlate?: string;
   parts?: string[];
   metersUsed?: number;
   notes?: string;
@@ -69,8 +71,12 @@ const JobModalContent: React.FC<{
   });
 
   const [vehicle, setVehicle] = useState(editingJob?.vehicle || initialJobData?.vehicle || '');
-  const [licensePlate, setLicensePlate] = useState(editingJob?.licensePlate || '');
-  const [clientName, setClientName] = useState(editingJob?.clientName || '');
+  const [licensePlate, setLicensePlate] = useState(
+    editingJob?.licensePlate || initialJobData?.licensePlate || ''
+  );
+  const [clientName, setClientName] = useState(
+    editingJob?.clientName || initialJobData?.clientName || ''
+  );
   const [workOrderNumber, setWorkOrderNumber] = useState(editingJob?.workOrderNumber || '');
   const [installer, setInstaller] = useState(editingJob?.installer || 'Lucas');
   const [selectedParts, setSelectedParts] = useState<string[]>(

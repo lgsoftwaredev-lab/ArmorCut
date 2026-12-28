@@ -1,11 +1,11 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { Layers, Scissors, TrendingUp, Box, RotateCcw, AlertTriangle, Play } from 'lucide-react';
+import { Layers, Scissors, TrendingUp, Box, RotateCcw, AlertTriangle, Play, Inbox, ExternalLink } from 'lucide-react';
 import { supabase, isSupabaseConfigured } from '@/lib/supabase';
 import { PlusCarsLogo } from '@/components/brand/PlusCarsBrand';
 
-export type AppTab = 'ROLLS' | 'JOBS' | 'METRICS' | 'STUDIO';
+export type AppTab = 'ROLLS' | 'REQUESTS' | 'JOBS' | 'METRICS' | 'STUDIO';
 
 interface HeaderProps {
   shopName: string;
@@ -14,6 +14,7 @@ interface HeaderProps {
   lowStockCount: number;
   totalJobsCount: number;
   rollsCount?: number;
+  pendingRequestsCount?: number;
   activeTab: AppTab;
   onSelectTab: (tab: AppTab) => void;
   onRefresh: () => void;
@@ -27,6 +28,7 @@ export const Header: React.FC<HeaderProps> = ({
   lowStockCount,
   totalJobsCount,
   rollsCount = 0,
+  pendingRequestsCount = 0,
   activeTab,
   onSelectTab,
   onRefresh,
@@ -108,6 +110,27 @@ export const Header: React.FC<HeaderProps> = ({
 
           <button
             type="button"
+            onClick={() => onSelectTab('REQUESTS')}
+            className={`header-nav-btn ${activeTab === 'REQUESTS' ? 'active' : ''}`}
+          >
+            <Inbox size={15} />
+            <span>Solicitudes</span>
+            {pendingRequestsCount > 0 && (
+              <span
+                className="header-nav-count"
+                style={{
+                  background: 'rgba(230, 25, 55, 0.2)',
+                  color: '#ff6b81',
+                  border: '1px solid rgba(230, 25, 55, 0.45)',
+                }}
+              >
+                {pendingRequestsCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => onSelectTab('JOBS')}
             className={`header-nav-btn ${activeTab === 'JOBS' ? 'active' : ''}`}
           >
@@ -131,7 +154,7 @@ export const Header: React.FC<HeaderProps> = ({
             className={`header-nav-btn ${activeTab === 'STUDIO' ? 'active' : ''}`}
           >
             <Box size={15} />
-            <span>Studio</span>
+            <span>Mesa de Corte</span>
           </button>
         </nav>
 
@@ -207,6 +230,18 @@ export const Header: React.FC<HeaderProps> = ({
               />
               <span>{connectionStatus === 'connected' ? 'DB' : 'LOCAL'}</span>
             </div>
+
+            <a
+              href="/configurador"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="btn btn-secondary btn-sm"
+              style={{ padding: '5px 10px', gap: '5px', textDecoration: 'none' }}
+              title="Abrir Portal Público Cliente 3D (/configurador)"
+            >
+              <ExternalLink size={12} />
+              <span>Portal 3D</span>
+            </a>
 
             {onStartDemo && (
               <button
