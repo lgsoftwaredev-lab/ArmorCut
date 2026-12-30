@@ -759,9 +759,11 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     );
     sceneRef.current = scene;
 
-    // 2. Camera
-    const camera = new THREE.PerspectiveCamera(38, container.clientWidth / container.clientHeight, 0.1, 100);
-    camera.position.set(3.9, 1.9, 3.9);
+    // 2. Camera (auto-adapt distance on narrow/portrait mobile viewports so the full car never clips)
+    const initialAspect = container.clientWidth / Math.max(container.clientHeight, 1);
+    const portraitDistScale = initialAspect < 1.2 ? Math.min(1.65, 1.28 / Math.max(initialAspect, 0.72)) : 1.0;
+    const camera = new THREE.PerspectiveCamera(38, initialAspect, 0.1, 100);
+    camera.position.set(3.9 * portraitDistScale, 1.9 * portraitDistScale, 3.9 * portraitDistScale);
     cameraRef.current = camera;
 
     // 3. Renderer (minimalist mode disables shadows & tone mapping for crisp whites & 60fps)
@@ -788,7 +790,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     controls.target.set(0, 0.62, 0); // Visual center of car
     controls.maxPolarAngle = Math.PI / 2 - 0.02; // Never clip under floor
     controls.minDistance = 2.0;
-    controls.maxDistance = 9.5;
+    controls.maxDistance = 12.5;
     controlsRef.current = controls;
 
     // 5. Lighting & Ground
@@ -1443,32 +1445,35 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     }
   };
 
-  // Camera presets
+  // Camera presets (auto-scaled for portrait/mobile aspect ratios so bumpers never clip)
   const setCameraAngle = useCallback((view: 'iso' | 'front' | 'side' | 'rear' | 'top') => {
     if (!cameraRef.current || !controlsRef.current) return;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     setActiveCameraAngle(view);
 
+    const aspect = camera.aspect || 1;
+    const dScale = aspect < 1.2 ? Math.min(1.65, 1.28 / Math.max(aspect, 0.72)) : 1.0;
+
     switch (view) {
       case 'iso':
-        camera.position.set(3.9, 1.9, 3.9);
+        camera.position.set(3.9 * dScale, 1.9 * dScale, 3.9 * dScale);
         controls.target.set(0, 0.62, 0);
         break;
       case 'front':
-        camera.position.set(0, 0.95, 4.1);
+        camera.position.set(0, 0.95 * dScale, 4.1 * dScale);
         controls.target.set(0, 0.62, 0.2);
         break;
       case 'side':
-        camera.position.set(4.2, 0.85, 0);
+        camera.position.set(4.3 * dScale, 0.85 * dScale, 0);
         controls.target.set(0, 0.62, 0);
         break;
       case 'rear':
-        camera.position.set(0, 0.95, -4.1);
+        camera.position.set(0, 0.95 * dScale, -4.1 * dScale);
         controls.target.set(0, 0.62, -0.2);
         break;
       case 'top':
-        camera.position.set(0, 4.6, 0.01);
+        camera.position.set(0, 4.8 * dScale, 0.01);
         controls.target.set(0, 0.62, 0);
         break;
     }
@@ -1533,6 +1538,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
           width: '100%',
           height: '100%',
           cursor: hoveredPanelId ? 'pointer' : 'grab',
+          touchAction: 'none',
         }}
       />
 
@@ -1606,20 +1612,28 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       <div
         style={{
           position: 'absolute',
-          top: 14,
-          left: 14,
-          right: 14,
+          top: 10,
+          left: 10,
+          right: 10,
           display: 'flex',
-          flexWrap: 'wrap',
           alignItems: 'center',
           justifyContent: 'space-between',
-          gap: '10px',
+          gap: '6px',
           pointerEvents: 'none',
           zIndex: 5,
         }}
       >
-        {/* Left: Camera Angles */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '8px', pointerEvents: 'auto' }}>
+        {/* Left: Camera Angles (horizontally scrollable on tiny screens, never wraps into 2 rows) */}
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            pointerEvents: 'auto',
+            overflowX: 'auto',
+            maxWidth: 'calc(100% - 88px)',
+            scrollbarWidth: 'none',
+          }}
+        >
           <div
             style={{
               display: 'flex',
@@ -1629,6 +1643,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
               borderRadius: '8px',
               border: hudBorder,
               backdropFilter: 'blur(8px)',
+              whiteSpace: 'nowrap',
             }}
           >
             {(['iso', 'front', 'side', 'rear', 'top'] as const).map((view) => (
@@ -1637,15 +1652,16 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
                 type="button"
                 onClick={() => setCameraAngle(view)}
                 style={{
-                  padding: '4px 10px',
+                  padding: '5px 9px',
                   borderRadius: '5px',
-                  fontSize: '0.7rem',
+                  fontSize: '0.68rem',
                   fontWeight: activeCameraAngle === view ? 600 : 500,
                   color: activeCameraAngle === view ? hudActiveFg : hudMuted,
                   background: activeCameraAngle === view ? hudActiveBg : 'transparent',
                   border: 'none',
                   cursor: 'pointer',
                   transition: 'all 0.12s ease',
+                  whiteSpace: 'nowrap',
                 }}
               >
                 {view === 'iso' && '360°'}
@@ -1803,19 +1819,21 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         className="mono"
         style={{
           position: 'absolute',
-          bottom: 12,
-          left: 14,
-          fontSize: '0.62rem',
+          bottom: 10,
+          left: 12,
+          right: 12,
+          fontSize: '0.6rem',
           color: isMinimal
             ? isLight
-              ? 'rgba(24, 24, 27, 0.38)'
-              : 'rgba(244, 244, 245, 0.34)'
+              ? 'rgba(24, 24, 27, 0.42)'
+              : 'rgba(244, 244, 245, 0.36)'
             : 'rgba(255, 255, 255, 0.28)',
           pointerEvents: 'none',
           letterSpacing: '0.04em',
+          textAlign: 'center',
         }}
       >
-        CLICK PARA SELECCIONAR PIEZA · ARRASTRAR PARA ROTAR · SCROLL PARA ZOOM
+        TOCÁ PARA ELEGIR PIEZA · ARRASTRÁ PARA ROTAR · ZOOM CON 2 DEDOS
       </div>
     </div>
   );

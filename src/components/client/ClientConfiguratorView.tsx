@@ -80,6 +80,30 @@ export const ClientConfiguratorView: React.FC = () => {
     }
   }, []);
 
+  // Sync iOS Dynamic Island / Safari status bar & root background with active Blanco/Negro theme
+  useEffect(() => {
+    const color = theme === 'light' ? '#fafafa' : '#09090b';
+    const prevHtmlBg = document.documentElement.style.backgroundColor;
+    const prevBodyBg = document.body.style.backgroundColor;
+    document.documentElement.style.backgroundColor = color;
+    document.body.style.backgroundColor = color;
+
+    let meta = document.querySelector<HTMLMetaElement>('meta[name="theme-color"][data-dynamic="client"]');
+    if (!meta) {
+      meta = document.createElement('meta');
+      meta.name = 'theme-color';
+      meta.setAttribute('data-dynamic', 'client');
+      document.head.appendChild(meta);
+    }
+    meta.content = color;
+
+    return () => {
+      document.documentElement.style.backgroundColor = prevHtmlBg;
+      document.body.style.backgroundColor = prevBodyBg;
+      meta?.remove();
+    };
+  }, [theme]);
+
   const handleToggleTheme = (next: ClientTheme) => {
     setTheme(next);
     try {
@@ -247,7 +271,7 @@ export const ClientConfiguratorView: React.FC = () => {
   return (
     <div
       style={{
-        minHeight: '100vh',
+        minHeight: '100dvh',
         display: 'flex',
         flexDirection: 'column',
         background: p.bg,
@@ -255,7 +279,7 @@ export const ClientConfiguratorView: React.FC = () => {
         transition: 'background-color 0.2s ease, color 0.2s ease',
       }}
     >
-      {/* Ultra-Minimalist Sticky Header */}
+      {/* Ultra-Minimalist Sticky Header (safe-area aware, single row on mobile) */}
       <header
         style={{
           position: 'sticky',
@@ -263,25 +287,28 @@ export const ClientConfiguratorView: React.FC = () => {
           zIndex: 40,
           background: p.headerBg,
           backdropFilter: 'blur(14px)',
+          WebkitBackdropFilter: 'blur(14px)',
           borderBottom: `1px solid ${p.border}`,
+          paddingTop: 'env(safe-area-inset-top, 0px)',
         }}
       >
         <div
+          className="minimal-header-inner"
           style={{
             maxWidth: '1380px',
             margin: '0 auto',
-            padding: '14px 28px',
+            padding: '12px 24px',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'space-between',
-            gap: '16px',
-            flexWrap: 'wrap',
+            gap: '12px',
           }}
         >
           {/* Brand Lockup: PlusCars Logo + Studio 3D */}
           <button
             type="button"
             onClick={() => setStep('CATALOG')}
+            className="minimal-pressable"
             style={{
               background: 'none',
               border: 'none',
@@ -289,20 +316,21 @@ export const ClientConfiguratorView: React.FC = () => {
               cursor: 'pointer',
               display: 'flex',
               alignItems: 'center',
-              gap: '12px',
+              gap: '10px',
               color: p.text,
+              minWidth: 0,
             }}
           >
             <PlusCarsLogo
-              height={18}
+              height={16}
               style={{
                 filter: isLight ? 'invert(1) hue-rotate(180deg) contrast(1.15)' : 'none',
                 transition: 'filter 0.2s ease',
               }}
             />
-            <div style={{ width: '1px', height: '14px', background: p.borderStrong }} />
+            <div className="minimal-desktop-only" style={{ width: '1px', height: '14px', background: p.borderStrong }} />
             <span
-              className="mono"
+              className="mono minimal-desktop-only"
               style={{
                 fontSize: '0.68rem',
                 color: p.textMuted,
@@ -314,9 +342,9 @@ export const ClientConfiguratorView: React.FC = () => {
             </span>
           </button>
 
-          {/* Center Minimal Step Indicator */}
+          {/* Center Minimal Step Indicator (Desktop only — saves vertical space on mobile) */}
           <div
-            className="mono"
+            className="mono minimal-stepper-desktop"
             style={{
               display: 'flex',
               alignItems: 'center',
@@ -410,15 +438,16 @@ export const ClientConfiguratorView: React.FC = () => {
 
       {/* Main Content */}
       <main
+        className={`minimal-main ${step === 'CONFIGURE' ? 'has-mobile-sticky-bar' : ''}`}
         style={{
           flex: 1,
           width: '100%',
           maxWidth: '1380px',
           margin: '0 auto',
-          padding: '32px 28px 48px',
+          padding: '24px 24px 48px',
           display: 'flex',
           flexDirection: 'column',
-          gap: '28px',
+          gap: '22px',
         }}
       >
         {/* STEP 1: MINIMALIST VEHICLE CATALOG */}
@@ -487,7 +516,8 @@ export const ClientConfiguratorView: React.FC = () => {
                   }}
                 />
                 <input
-                  type="text"
+                  type="search"
+                  enterKeyHint="search"
                   placeholder="Buscar marca o modelo..."
                   value={catalogSearch}
                   onChange={(e) => setCatalogSearch(e.target.value)}
@@ -687,7 +717,7 @@ export const ClientConfiguratorView: React.FC = () => {
                 </div>
               </div>
 
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
+              <div className="minimal-desktop-only" style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                 {sameBrandModels.length > 1 && (
                   <select
                     value={selectedVehicleId}
@@ -720,6 +750,7 @@ export const ClientConfiguratorView: React.FC = () => {
                   type="button"
                   onClick={() => setSelectedPanelIds([])}
                   disabled={selectedPanelIds.length === 0}
+                  className="minimal-pressable"
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -745,6 +776,7 @@ export const ClientConfiguratorView: React.FC = () => {
                     setIsSubmitModalOpen(true);
                   }}
                   disabled={selectedPanelIds.length === 0}
+                  className="minimal-pressable"
                   style={{
                     display: 'inline-flex',
                     alignItems: 'center',
@@ -798,7 +830,7 @@ export const ClientConfiguratorView: React.FC = () => {
                   />
                 </div>
 
-                {/* Minimalist Quick Kits Strip */}
+                {/* Minimalist Quick Kits Strip (horizontal snap-scroll carousel on mobile) */}
                 <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
                   <div
                     className="mono"
@@ -812,6 +844,7 @@ export const ClientConfiguratorView: React.FC = () => {
                     Coberturas sugeridas
                   </div>
                   <div
+                    className="minimal-kits-track"
                     style={{
                       display: 'grid',
                       gridTemplateColumns: 'repeat(auto-fit, minmax(175px, 1fr))',
@@ -828,6 +861,7 @@ export const ClientConfiguratorView: React.FC = () => {
                           key={preset.id}
                           type="button"
                           onClick={() => setSelectedPanelIds(preset.recommendedPanelIds)}
+                          className="minimal-kit-card minimal-pressable"
                           style={{
                             textAlign: 'left',
                             padding: '13px 14px',
@@ -940,12 +974,14 @@ export const ClientConfiguratorView: React.FC = () => {
 
                 {/* Panel Items */}
                 <div
+                  className="minimal-panel-list"
                   style={{
                     display: 'flex',
                     flexDirection: 'column',
                     gap: '4px',
                     maxHeight: '430px',
                     overflowY: 'auto',
+                    overscrollBehavior: 'contain',
                     paddingRight: '2px',
                   }}
                 >
@@ -1210,6 +1246,83 @@ export const ClientConfiguratorView: React.FC = () => {
         />
       </footer>
 
+      {/* Native Mobile Sticky Bottom Bar (Step 2 only, thumb-reachable with safe-area-inset-bottom) */}
+      {step === 'CONFIGURE' && (
+        <div
+          className="minimal-mobile-sticky-bar"
+          style={{
+            position: 'fixed',
+            left: 0,
+            right: 0,
+            bottom: 0,
+            zIndex: 45,
+            background: p.headerBg,
+            backdropFilter: 'blur(16px)',
+            WebkitBackdropFilter: 'blur(16px)',
+            borderTop: `1px solid ${p.border}`,
+            padding: '10px 16px calc(10px + env(safe-area-inset-bottom, 0px))',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+          }}
+        >
+          <button
+            type="button"
+            onClick={() => setSelectedPanelIds([])}
+            disabled={selectedPanelIds.length === 0}
+            aria-label="Limpiar selección"
+            className="minimal-pressable"
+            style={{
+              width: '42px',
+              height: '42px',
+              borderRadius: '10px',
+              background: p.surface,
+              border: `1px solid ${p.border}`,
+              color: p.textSec,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              cursor: selectedPanelIds.length === 0 ? 'not-allowed' : 'pointer',
+              opacity: selectedPanelIds.length === 0 ? 0.45 : 1,
+            }}
+          >
+            <RotateCcw size={16} />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setSubmitError(null);
+              setIsSubmitModalOpen(true);
+            }}
+            disabled={selectedPanelIds.length === 0}
+            className="minimal-pressable"
+            style={{
+              flex: 1,
+              height: '42px',
+              borderRadius: '10px',
+              background: p.solidBg,
+              color: p.solidFg,
+              border: `1px solid ${p.solidBg}`,
+              fontSize: '0.86rem',
+              fontWeight: 600,
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              gap: '8px',
+              cursor: selectedPanelIds.length === 0 ? 'not-allowed' : 'pointer',
+              opacity: selectedPanelIds.length === 0 ? 0.45 : 1,
+            }}
+          >
+            <Send size={14} />
+            <span>
+              Enviar selección ({selectedPanelIds.length})
+            </span>
+          </button>
+        </div>
+      )}
+
       {/* Minimalist Submit Modal */}
       {isSubmitModalOpen && (
         <div
@@ -1224,20 +1337,23 @@ export const ClientConfiguratorView: React.FC = () => {
             zIndex: 60,
             background: p.modalBackdrop,
             backdropFilter: 'blur(6px)',
+            WebkitBackdropFilter: 'blur(6px)',
             display: 'flex',
             alignItems: 'center',
             justifyContent: 'center',
-            padding: '20px',
+            padding: '16px',
           }}
         >
           <div
             style={{
               width: '100%',
               maxWidth: '500px',
+              maxHeight: '90dvh',
+              overflowY: 'auto',
+              overscrollBehavior: 'contain',
               background: p.surface,
               border: `1px solid ${p.border}`,
               borderRadius: '16px',
-              overflow: 'hidden',
               color: p.text,
             }}
           >
@@ -1342,12 +1458,14 @@ export const ClientConfiguratorView: React.FC = () => {
                 </div>
               )}
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="minimal-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.76rem' }}>
                   <span style={{ color: p.textSec }}>Nombre y Apellido *</span>
                   <input
                     type="text"
                     required
+                    autoComplete="name"
+                    enterKeyHint="next"
                     placeholder="Ej: Martín Gómez"
                     value={clientName}
                     onChange={(e) => setClientName(e.target.value)}
@@ -1359,7 +1477,10 @@ export const ClientConfiguratorView: React.FC = () => {
                   <span style={{ color: p.textSec }}>WhatsApp / Teléfono *</span>
                   <input
                     type="tel"
+                    inputMode="tel"
                     required
+                    autoComplete="tel"
+                    enterKeyHint="next"
                     placeholder="Ej: +54 9 11 5555-1234"
                     value={clientPhone}
                     onChange={(e) => setClientPhone(e.target.value)}
@@ -1368,11 +1489,13 @@ export const ClientConfiguratorView: React.FC = () => {
                 </label>
               </div>
 
-              <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
+              <div className="minimal-form-grid" style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
                 <label style={{ display: 'flex', flexDirection: 'column', gap: '5px', fontSize: '0.76rem' }}>
                   <span style={{ color: p.textSec }}>Email (opcional)</span>
                   <input
                     type="email"
+                    autoComplete="email"
+                    enterKeyHint="next"
                     placeholder="tu@email.com"
                     value={clientEmail}
                     onChange={(e) => setClientEmail(e.target.value)}
@@ -1384,6 +1507,9 @@ export const ClientConfiguratorView: React.FC = () => {
                   <span style={{ color: p.textSec }}>Patente (opcional)</span>
                   <input
                     type="text"
+                    autoCapitalize="characters"
+                    autoCorrect="off"
+                    enterKeyHint="next"
                     placeholder="Ej: AG 123 CD"
                     value={licensePlate}
                     onChange={(e) => setLicensePlate(e.target.value.toUpperCase())}
@@ -1448,12 +1574,66 @@ export const ClientConfiguratorView: React.FC = () => {
       )}
 
       <style jsx>{`
-        .minimal-vehicle-card:hover {
-          border-color: ${p.borderStrong} !important;
-          transform: translateY(-2px);
+        .minimal-mobile-sticky-bar {
+          display: none;
+        }
+        .minimal-pressable {
+          transition: transform 110ms ease-out, opacity 120ms ease;
+        }
+        .minimal-pressable:active:not(:disabled) {
+          transform: scale(0.97);
+        }
+        @media (hover: hover) and (pointer: fine) {
+          .minimal-vehicle-card:hover {
+            border-color: ${p.borderStrong} !important;
+            transform: translateY(-2px);
+          }
         }
         @media (max-width: 960px) {
           .minimal-config-grid {
+            grid-template-columns: 1fr !important;
+            gap: 16px !important;
+          }
+        }
+        @media (max-width: 768px) {
+          .minimal-stepper-desktop,
+          .minimal-desktop-only {
+            display: none !important;
+          }
+          .minimal-header-inner {
+            padding: 10px 16px !important;
+          }
+          .minimal-main {
+            padding: 16px 14px 36px !important;
+            gap: 16px !important;
+          }
+          .minimal-main.has-mobile-sticky-bar {
+            padding-bottom: calc(88px + env(safe-area-inset-bottom, 0px)) !important;
+          }
+          .minimal-mobile-sticky-bar {
+            display: flex !important;
+          }
+          .minimal-kits-track {
+            display: flex !important;
+            overflow-x: auto;
+            scroll-snap-type: x mandatory;
+            -webkit-overflow-scrolling: touch;
+            gap: 10px !important;
+            padding-bottom: 4px;
+            scrollbar-width: none;
+          }
+          .minimal-kits-track::-webkit-scrollbar {
+            display: none;
+          }
+          .minimal-kit-card {
+            flex: 0 0 215px;
+            scroll-snap-align: start;
+          }
+          .minimal-panel-list {
+            max-height: none !important;
+            overflow-y: visible !important;
+          }
+          .minimal-form-grid {
             grid-template-columns: 1fr !important;
           }
         }
