@@ -99,6 +99,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
   // Minimalist clay / technical blueprint mode references
   const minimalEdgeMatRef = useRef<THREE.LineBasicMaterial | null>(null);
   const minimalStaticMatRef = useRef<THREE.MeshLambertMaterial | null>(null);
+  const minimalCoreMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const contactShadowMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
   const themeRef = useRef<'light' | 'dark'>(theme);
   useEffect(() => {
@@ -222,6 +223,10 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     if (minimalStaticMatRef.current) {
       minimalStaticMatRef.current.color.setHex(isLight ? 0xa1a1aa : 0x26262e);
       minimalStaticMatRef.current.needsUpdate = true;
+    }
+    if (minimalCoreMatRef.current) {
+      minimalCoreMatRef.current.color.setHex(isLight ? 0x3f3f46 : 0x121216);
+      minimalCoreMatRef.current.needsUpdate = true;
     }
     if (contactShadowMatRef.current) {
       const oldMap = contactShadowMatRef.current.map;
@@ -827,6 +832,10 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       });
       minimalStaticMatRef.current = new THREE.MeshLambertMaterial({
         color: isLightInit ? 0xa1a1aa : 0x26262e,
+        side: THREE.DoubleSide,
+      });
+      minimalCoreMatRef.current = new THREE.MeshBasicMaterial({
+        color: isLightInit ? 0x3f3f46 : 0x121216,
       });
     } else {
       // Balanced Neutral White Technical Studio Lighting
@@ -1253,6 +1262,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
             if (m.userData?.isPanel) {
               m.material = new THREE.MeshLambertMaterial({
                 color: isLightNow ? 0xececf0 : 0x3c3c46,
+                side: THREE.DoubleSide,
               });
               // Weld duplicate vertices & deduplicate double-sided/coplanar triangles on a temp geometry
               // before computing EdgesGeometry so panels like Golf Clubsport doors never draw internal diagonals
@@ -1296,6 +1306,29 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         }
 
         scene.add(car);
+
+        // Minimalist 12-triangle solid inner chassis/wheel-well occluder (0% FPS cost, prevents hollow see-through arches)
+        if (isMinimal && minimalCoreMatRef.current) {
+          const finalBox = new THREE.Box3().setFromObject(car);
+          const finalSize = finalBox.getSize(new THREE.Vector3());
+          const finalCenter = finalBox.getCenter(new THREE.Vector3());
+          const coreGeo = new THREE.BoxGeometry(
+            finalSize.x * 0.70,
+            finalSize.y * 0.42,
+            finalSize.z * 0.76
+          );
+          const coreMesh = new THREE.Mesh(coreGeo, minimalCoreMatRef.current);
+          coreMesh.name = 'minimal_inner_occluder';
+          coreMesh.position.set(
+            finalCenter.x,
+            finalBox.min.y + finalSize.y * 0.44,
+            finalCenter.z
+          );
+          coreMesh.userData = { isPanel: false };
+          coreMesh.raycast = () => {};
+          scene.add(coreMesh);
+        }
+
         // Bake static shadows once after car is positioned & split (realistic mode only)
         if (!isMinimal) {
           renderer.shadowMap.needsUpdate = true;
