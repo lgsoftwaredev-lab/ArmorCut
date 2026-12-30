@@ -6,6 +6,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
+import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STANDARD_PANELS } from '@/data/materialsAndPanels';
 import { RotateCw, Shield, Eye, Layers, Check, LayoutGrid, Sparkles } from 'lucide-react';
 
@@ -16,6 +17,44 @@ interface Vehicle3DShowroomProps {
   onHoverPanel: (panelId: string | null) => void;
   vehicleModelPath?: string;
   vehicleName?: string;
+  visualStyle?: 'realistic' | 'minimalist';
+  theme?: 'light' | 'dark';
+}
+
+const GLASS_PANEL_IDS = new Set([
+  'windshield',
+  'rear_windshield',
+  'sunroof',
+  'window_front_left',
+  'window_front_right',
+  'window_rear_left',
+  'window_rear_right',
+]);
+
+const LIGHT_PANEL_IDS = new Set(['headlights', 'taillights']);
+
+function createContactShadowTexture(isLight: boolean): THREE.CanvasTexture {
+  const canvas = document.createElement('canvas');
+  canvas.width = 256;
+  canvas.height = 256;
+  const ctx = canvas.getContext('2d');
+  if (ctx) {
+    const grad = ctx.createRadialGradient(128, 128, 16, 128, 128, 120);
+    if (isLight) {
+      grad.addColorStop(0, 'rgba(0, 0, 0, 0.16)');
+      grad.addColorStop(0.55, 'rgba(0, 0, 0, 0.06)');
+      grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
+    } else {
+      grad.addColorStop(0, 'rgba(255, 255, 255, 0.14)');
+      grad.addColorStop(0.55, 'rgba(255, 255, 255, 0.045)');
+      grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+    }
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, 256, 256);
+  }
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.needsUpdate = true;
+  return tex;
 }
 
 export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
@@ -25,6 +64,8 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
   onHoverPanel,
   vehicleModelPath = '/models/golf_gti_mk7.glb',
   vehicleName = 'Volkswagen Golf GTI Clubsport MK7',
+  visualStyle = 'realistic',
+  theme = 'dark',
 }) => {
   const mountRef = useRef<HTMLDivElement>(null);
   const [isLoading, setIsLoading] = useState(true);
@@ -55,6 +96,15 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
   const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const isPointerDraggingRef = useRef<boolean>(false);
 
+  // Minimalist clay / technical blueprint mode references
+  const minimalEdgeMatRef = useRef<THREE.LineBasicMaterial | null>(null);
+  const minimalStaticMatRef = useRef<THREE.MeshLambertMaterial | null>(null);
+  const contactShadowMatRef = useRef<THREE.MeshBasicMaterial | null>(null);
+  const themeRef = useRef<'light' | 'dark'>(theme);
+  useEffect(() => {
+    themeRef.current = theme;
+  }, [theme]);
+
   // Automotive basic materials for authentic GLB model
   const chromeMatRef = useRef(
     new THREE.MeshStandardMaterial({
@@ -82,12 +132,39 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
 
   // Update materials across all registered panel meshes and edge lines
   const updateMaterials = useCallback(() => {
+    const isMinimal = visualStyle === 'minimalist';
+    const isLight = theme === 'light';
+
     panelRegistrationsRef.current.forEach((registrations, panelId) => {
       const isSelected = selectedPanelIds.includes(panelId);
       const isHovered = hoveredPanelId === panelId;
+      const isGlass = GLASS_PANEL_IDS.has(panelId);
+      const isLightOptic = LIGHT_PANEL_IDS.has(panelId);
 
       registrations.forEach(({ mesh }) => {
         if (!mesh.material) return;
+
+        if (isMinimal) {
+          const mat = mesh.material as THREE.MeshLambertMaterial;
+          if (isSelected) {
+            if (isLight) {
+              mat.color.setHex(isHovered ? 0x27272a : 0x18181b);
+            } else {
+              mat.color.setHex(isHovered ? 0xffffff : 0xfafafa);
+            }
+          } else if (isHovered) {
+            mat.color.setHex(isLight ? 0xc4c4cc : 0x686875);
+          } else if (isGlass) {
+            mat.color.setHex(isLight ? 0xd4d4dc : 0x16161c);
+          } else if (isLightOptic) {
+            mat.color.setHex(isLight ? 0xdcdcE4 : 0x52525e);
+          } else {
+            mat.color.setHex(isLight ? 0xececf0 : 0x3c3c46);
+          }
+          mat.needsUpdate = true;
+          return;
+        }
+
         const mat = mesh.material as THREE.MeshStandardMaterial;
 
         if (isSelected) {
@@ -128,7 +205,32 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         }
       });
     });
-  }, [selectedPanelIds, hoveredPanelId, ppfFinish]);
+  }, [selectedPanelIds, hoveredPanelId, ppfFinish, visualStyle, theme]);
+
+  // Instant Light/Dark theme switch in minimalist mode WITHOUT reloading the GLB
+  useEffect(() => {
+    if (visualStyle !== 'minimalist') return;
+    const isLight = theme === 'light';
+    if (sceneRef.current) {
+      sceneRef.current.background = new THREE.Color(isLight ? 0xfafafa : 0x09090b);
+    }
+    if (minimalEdgeMatRef.current) {
+      minimalEdgeMatRef.current.color.setHex(isLight ? 0x52525b : 0xf4f4f5);
+      minimalEdgeMatRef.current.opacity = isLight ? 0.24 : 0.36;
+      minimalEdgeMatRef.current.needsUpdate = true;
+    }
+    if (minimalStaticMatRef.current) {
+      minimalStaticMatRef.current.color.setHex(isLight ? 0xa1a1aa : 0x26262e);
+      minimalStaticMatRef.current.needsUpdate = true;
+    }
+    if (contactShadowMatRef.current) {
+      const oldMap = contactShadowMatRef.current.map;
+      contactShadowMatRef.current.map = createContactShadowTexture(isLight);
+      contactShadowMatRef.current.needsUpdate = true;
+      oldMap?.dispose();
+    }
+    updateMaterials();
+  }, [theme, visualStyle, updateMaterials]);
 
   const updateMaterialsRef = useRef(updateMaterials);
   useEffect(() => {
@@ -239,10 +341,11 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       meshLowerName.includes('phong6sg1') ||
       meshLowerName.includes('phong13sg1');
     const isG87WindowOrLight =
-      matLowerName.includes('m2coupeg87') &&
-      (matLowerName.includes('window_material') ||
-        matLowerName.includes('lighta_material') ||
-        matLowerName.includes('lightemissivea_material'));
+      matLowerName === 'red_glass' ||
+      (matLowerName.includes('m2coupeg87') &&
+        (matLowerName.includes('window_material') ||
+          matLowerName.includes('lighta_material') ||
+          matLowerName.includes('lightemissivea_material')));
     const isSw4FrontDoor =
       meshLowerName.includes('toyota_fortuner_') &&
       (meshLowerName.includes('fl_door') || meshLowerName.includes('rf_door')) &&
@@ -272,7 +375,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         if (minZ > 1.45 && minY > 0.45) {
           return 'headlights';
         }
-        if (maxZ < -1.75 && minY >= 0.65 && maxY <= 0.96) {
+        if (maxZ < -1.75 && minY >= 0.62 && maxY <= 0.98) {
           return 'taillights';
         }
         if (matLowerName.includes('window_material')) {
@@ -646,9 +749,14 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     const container = mountRef.current;
     if (!container) return;
 
+    const isMinimal = visualStyle === 'minimalist';
+    const isLightInit = themeRef.current === 'light';
+
     // 1. Scene
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0x07090e); // Sleek luxury graphite background
+    scene.background = new THREE.Color(
+      isMinimal ? (isLightInit ? 0xfafafa : 0x09090b) : 0x07090e
+    );
     sceneRef.current = scene;
 
     // 2. Camera
@@ -656,15 +764,20 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     camera.position.set(3.9, 1.9, 3.9);
     cameraRef.current = camera;
 
-    // 3. Renderer (static shadow baking + capped DPR for smooth 60fps on laptops/HiDPI)
+    // 3. Renderer (minimalist mode disables shadows & tone mapping for crisp whites & 60fps)
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(container.clientWidth, container.clientHeight);
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
-    renderer.shadowMap.enabled = true;
-    renderer.shadowMap.type = THREE.PCFShadowMap;
-    renderer.shadowMap.autoUpdate = false; // Car is static: bake shadow map once after load
-    renderer.toneMapping = THREE.ACESFilmicToneMapping;
-    renderer.toneMappingExposure = 1.15;
+    if (isMinimal) {
+      renderer.shadowMap.enabled = false;
+      renderer.toneMapping = THREE.NoToneMapping;
+    } else {
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type = THREE.PCFShadowMap;
+      renderer.shadowMap.autoUpdate = false; // Car is static: bake shadow map once after load
+      renderer.toneMapping = THREE.ACESFilmicToneMapping;
+      renderer.toneMappingExposure = 1.15;
+    }
     rendererRef.current = renderer;
     container.appendChild(renderer.domElement);
 
@@ -678,50 +791,87 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     controls.maxDistance = 9.5;
     controlsRef.current = controls;
 
-    // 5. Balanced Neutral White Technical Studio Lighting (NO ECCENTRIC COLORS)
-    const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
-    scene.add(ambientLight);
+    // 5. Lighting & Ground
+    if (isMinimal) {
+      // Lightweight architectural clay lighting (zero shadow passes)
+      const hemi = new THREE.HemisphereLight(0xffffff, 0xd4d4d8, 1.05);
+      scene.add(hemi);
 
-    const keySpot = new THREE.SpotLight(0xffffff, 1.8);
-    keySpot.position.set(5.0, 7.0, 5.0);
-    keySpot.angle = Math.PI / 4;
-    keySpot.penumbra = 0.6;
-    keySpot.castShadow = true;
-    keySpot.shadow.mapSize.width = 1024;
-    keySpot.shadow.mapSize.height = 1024;
-    scene.add(keySpot);
+      const keyDir = new THREE.DirectionalLight(0xffffff, 0.85);
+      keyDir.position.set(5, 8, 5);
+      scene.add(keyDir);
 
-    const fillLight1 = new THREE.DirectionalLight(0xffffff, 1.1);
-    fillLight1.position.set(-5, 4.5, -4);
-    scene.add(fillLight1);
+      const rimDir = new THREE.DirectionalLight(0xffffff, 0.45);
+      rimDir.position.set(-5, 4, -5);
+      scene.add(rimDir);
 
-    const fillLight2 = new THREE.DirectionalLight(0xffffff, 0.9);
-    fillLight2.position.set(0, 5, -5);
-    scene.add(fillLight2);
+      // Soft contact shadow plane (2 triangles) so the car rests cleanly on white or black
+      const shadowGeo = new THREE.PlaneGeometry(5.6, 5.6);
+      const shadowMat = new THREE.MeshBasicMaterial({
+        map: createContactShadowTexture(isLightInit),
+        transparent: true,
+        depthWrite: false,
+      });
+      contactShadowMatRef.current = shadowMat;
+      const shadowPlane = new THREE.Mesh(shadowGeo, shadowMat);
+      shadowPlane.rotation.x = -Math.PI / 2;
+      shadowPlane.position.y = 0.002;
+      scene.add(shadowPlane);
 
-    const frontFill = new THREE.DirectionalLight(0xffffff, 0.9);
-    frontFill.position.set(0, 3, 5);
-    scene.add(frontFill);
+      minimalEdgeMatRef.current = new THREE.LineBasicMaterial({
+        color: isLightInit ? 0x52525b : 0xf4f4f5,
+        transparent: true,
+        opacity: isLightInit ? 0.24 : 0.36,
+      });
+      minimalStaticMatRef.current = new THREE.MeshLambertMaterial({
+        color: isLightInit ? 0xa1a1aa : 0x26262e,
+      });
+    } else {
+      // Balanced Neutral White Technical Studio Lighting
+      const ambientLight = new THREE.AmbientLight(0xffffff, 1.0);
+      scene.add(ambientLight);
 
-    // 6. Technical Circular Turntable Floor
-    const floorGeo = new THREE.CylinderGeometry(3.6, 3.6, 0.06, 64);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x0a0d14,
-      roughness: 0.45,
-      metalness: 0.75,
-    });
-    const floorMesh = new THREE.Mesh(floorGeo, floorMat);
-    floorMesh.position.y = -0.03;
-    floorMesh.receiveShadow = true;
-    scene.add(floorMesh);
+      const keySpot = new THREE.SpotLight(0xffffff, 1.8);
+      keySpot.position.set(5.0, 7.0, 5.0);
+      keySpot.angle = Math.PI / 4;
+      keySpot.penumbra = 0.6;
+      keySpot.castShadow = true;
+      keySpot.shadow.mapSize.width = 1024;
+      keySpot.shadow.mapSize.height = 1024;
+      scene.add(keySpot);
 
-    // Subtle radial concentric ring marker on floor
-    const ringGeo = new THREE.RingGeometry(2.7, 2.73, 64);
-    const ringMat = new THREE.MeshBasicMaterial({ color: 0x1e293b, side: THREE.DoubleSide });
-    const ringMesh = new THREE.Mesh(ringGeo, ringMat);
-    ringMesh.rotation.x = -Math.PI / 2;
-    ringMesh.position.y = 0.002;
-    scene.add(ringMesh);
+      const fillLight1 = new THREE.DirectionalLight(0xffffff, 1.1);
+      fillLight1.position.set(-5, 4.5, -4);
+      scene.add(fillLight1);
+
+      const fillLight2 = new THREE.DirectionalLight(0xffffff, 0.9);
+      fillLight2.position.set(0, 5, -5);
+      scene.add(fillLight2);
+
+      const frontFill = new THREE.DirectionalLight(0xffffff, 0.9);
+      frontFill.position.set(0, 3, 5);
+      scene.add(frontFill);
+
+      // Technical Circular Turntable Floor
+      const floorGeo = new THREE.CylinderGeometry(3.6, 3.6, 0.06, 64);
+      const floorMat = new THREE.MeshStandardMaterial({
+        color: 0x0a0d14,
+        roughness: 0.45,
+        metalness: 0.75,
+      });
+      const floorMesh = new THREE.Mesh(floorGeo, floorMat);
+      floorMesh.position.y = -0.03;
+      floorMesh.receiveShadow = true;
+      scene.add(floorMesh);
+
+      // Subtle radial concentric ring marker on floor
+      const ringGeo = new THREE.RingGeometry(2.7, 2.73, 64);
+      const ringMat = new THREE.MeshBasicMaterial({ color: 0x1e293b, side: THREE.DoubleSide });
+      const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+      ringMesh.rotation.x = -Math.PI / 2;
+      ringMesh.position.y = 0.002;
+      scene.add(ringMesh);
+    }
 
     // Load authentic GLB Model
     setIsLoading(true);
@@ -876,6 +1026,10 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
                 ? mesh.material[0]?.name || ''
                 : (mesh.material as THREE.Material | null)?.name || ''
             ).toLowerCase();
+            if (matName === 'red_glass') {
+              paintMeshesToSplit.push(mesh);
+              return;
+            }
             if (matName.includes('m2coupeg87')) {
               if (matName.includes('carbon2_material')) { registerPanelMesh(mesh, 'roof'); return; }
               if (
@@ -1082,9 +1236,68 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
           paintMesh.parent?.add(splitGroup);
         });
 
+        // Apply lightweight Clay + Technical Line-Art styling in minimalist mode (0 PBR textures!)
+        if (isMinimal && minimalStaticMatRef.current && minimalEdgeMatRef.current) {
+          const staticMat = minimalStaticMatRef.current;
+          const edgeMat = minimalEdgeMatRef.current;
+          const isLightNow = themeRef.current === 'light';
+
+          car.traverse((obj) => {
+            const m = obj as THREE.Mesh;
+            if (!m.isMesh || !m.visible) return;
+            m.castShadow = false;
+            m.receiveShadow = false;
+
+            if (m.userData?.isPanel) {
+              m.material = new THREE.MeshLambertMaterial({
+                color: isLightNow ? 0xececf0 : 0x3c3c46,
+              });
+              // Weld duplicate vertices & deduplicate double-sided/coplanar triangles on a temp geometry
+              // before computing EdgesGeometry so panels like Golf Clubsport doors never draw internal diagonals
+              const posAttr = m.geometry.getAttribute('position');
+              if (posAttr) {
+                const posOnly = new THREE.BufferGeometry();
+                posOnly.setAttribute('position', posAttr.clone());
+                if (m.geometry.index) {
+                  posOnly.setIndex(m.geometry.index.clone());
+                }
+                const welded = mergeVertices(posOnly, 1e-3);
+                const wIdx = welded.getIndex();
+                if (wIdx) {
+                  const seenTris = new Set<string>();
+                  const cleanIndices: number[] = [];
+                  for (let i = 0; i < wIdx.count; i += 3) {
+                    const a = wIdx.getX(i);
+                    const b = wIdx.getX(i + 1);
+                    const c = wIdx.getX(i + 2);
+                    if (a === b || b === c || c === a) continue;
+                    const sorted = [a, b, c].sort((x, y) => x - y);
+                    const triKey = `${sorted[0]}_${sorted[1]}_${sorted[2]}`;
+                    if (seenTris.has(triKey)) continue;
+                    seenTris.add(triKey);
+                    cleanIndices.push(a, b, c);
+                  }
+                  welded.setIndex(cleanIndices);
+                }
+                const edgesGeo = new THREE.EdgesGeometry(welded, 35);
+                posOnly.dispose();
+                welded.dispose();
+                const lines = new THREE.LineSegments(edgesGeo, edgeMat);
+                lines.userData = { isPanel: false };
+                lines.raycast = () => {};
+                m.add(lines);
+              }
+            } else {
+              m.material = staticMat;
+            }
+          });
+        }
+
         scene.add(car);
-        // Bake static shadows once after car is positioned & split
-        renderer.shadowMap.needsUpdate = true;
+        // Bake static shadows once after car is positioned & split (realistic mode only)
+        if (!isMinimal) {
+          renderer.shadowMap.needsUpdate = true;
+        }
         setIsLoading(false);
         updateMaterialsRef.current?.();
       },
@@ -1146,7 +1359,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         renderer.domElement.parentNode.removeChild(renderer.domElement);
       }
     };
-  }, [vehicleModelPath, splitGLTFCarPaintIntoPanels]);
+  }, [vehicleModelPath, splitGLTFCarPaintIntoPanels, visualStyle]);
 
   // Raycasting & Mouse Interaction (throttled & restricted to interactive panel meshes only)
   const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
@@ -1278,9 +1491,36 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
   }, [setCameraAngle]);
 
   const hoveredMeta = hoveredPanelId ? STANDARD_PANELS.find((p) => p.id === hoveredPanelId) : null;
+  const isMinimal = visualStyle === 'minimalist';
+  const isLight = isMinimal && theme === 'light';
+
+  const hudBg = isMinimal
+    ? isLight
+      ? 'rgba(255, 255, 255, 0.88)'
+      : 'rgba(18, 18, 22, 0.88)'
+    : 'rgba(14, 16, 20, 0.88)';
+  const hudBorder = isMinimal
+    ? isLight
+      ? '1px solid #e4e4e7'
+      : '1px solid #27272a'
+    : '1px solid var(--border-card)';
+  const hudText = isMinimal ? (isLight ? '#18181b' : '#f4f4f5') : '#ffffff';
+  const hudMuted = isMinimal ? (isLight ? '#71717a' : '#a1a1aa') : 'var(--text-secondary)';
+  const hudActiveBg = isMinimal ? (isLight ? '#18181b' : '#f4f4f5') : 'var(--bg-card-hover)';
+  const hudActiveFg = isMinimal ? (isLight ? '#ffffff' : '#09090b') : '#ffffff';
 
   return (
-    <div className="showroom-viewport">
+    <div
+      className="showroom-viewport"
+      style={
+        isMinimal
+          ? {
+              background: isLight ? '#fafafa' : '#09090b',
+              borderRadius: '12px',
+            }
+          : undefined
+      }
+    >
       {/* Three.js Canvas Container */}
       <div
         ref={mountRef}
@@ -1303,7 +1543,11 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(9, 10, 13, 0.9)',
+            background: isMinimal
+              ? isLight
+                ? 'rgba(250, 250, 250, 0.92)'
+                : 'rgba(9, 9, 11, 0.92)'
+              : 'rgba(9, 10, 13, 0.9)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -1315,16 +1559,18 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         >
           <div
             style={{
-              width: '28px',
-              height: '28px',
-              border: '2px solid rgba(255, 255, 255, 0.12)',
-              borderTopColor: '#ffffff',
+              width: '26px',
+              height: '26px',
+              border: isLight
+                ? '2px solid rgba(24, 24, 27, 0.12)'
+                : '2px solid rgba(255, 255, 255, 0.12)',
+              borderTopColor: isLight ? '#18181b' : '#ffffff',
               borderRadius: '50%',
               animation: 'spin 0.8s linear infinite',
             }}
           />
-          <div className="mono" style={{ color: 'var(--text-secondary)', fontSize: '0.75rem' }}>
-            Cargando modelo 3D · {loadProgress}%
+          <div className="mono" style={{ color: hudMuted, fontSize: '0.74rem' }}>
+            Cargando plano 3D · {loadProgress}%
           </div>
         </div>
       )}
@@ -1336,7 +1582,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
           style={{
             position: 'absolute',
             inset: 0,
-            background: 'rgba(9, 10, 13, 0.94)',
+            background: isLight ? 'rgba(250, 250, 250, 0.95)' : 'rgba(9, 10, 13, 0.94)',
             display: 'flex',
             flexDirection: 'column',
             alignItems: 'center',
@@ -1347,11 +1593,11 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
             zIndex: 10,
           }}
         >
-          <div style={{ color: '#f87171', fontSize: '0.85rem', fontWeight: 600 }}>
+          <div style={{ color: '#ef4444', fontSize: '0.85rem', fontWeight: 600 }}>
             {loadError}
           </div>
-          <div style={{ color: 'var(--text-muted)', fontSize: '0.75rem' }}>
-            Verifica la disponibilidad del modelo GLB o cambia al Plano 2D.
+          <div style={{ color: hudMuted, fontSize: '0.75rem' }}>
+            Verifica la disponibilidad del modelo GLB.
           </div>
         </div>
       )}
@@ -1378,11 +1624,11 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
             style={{
               display: 'flex',
               gap: '2px',
-              background: 'rgba(14, 16, 20, 0.88)',
-              padding: '2px',
-              borderRadius: '6px',
-              border: '1px solid var(--border-card)',
-              backdropFilter: 'blur(6px)',
+              background: hudBg,
+              padding: '3px',
+              borderRadius: '8px',
+              border: hudBorder,
+              backdropFilter: 'blur(8px)',
             }}
           >
             {(['iso', 'front', 'side', 'rear', 'top'] as const).map((view) => (
@@ -1392,13 +1638,14 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
                 onClick={() => setCameraAngle(view)}
                 style={{
                   padding: '4px 10px',
-                  borderRadius: '4px',
+                  borderRadius: '5px',
                   fontSize: '0.7rem',
                   fontWeight: activeCameraAngle === view ? 600 : 500,
-                  color: activeCameraAngle === view ? '#ffffff' : 'var(--text-secondary)',
-                  background: activeCameraAngle === view ? 'var(--bg-card-hover)' : 'transparent',
+                  color: activeCameraAngle === view ? hudActiveFg : hudMuted,
+                  background: activeCameraAngle === view ? hudActiveBg : 'transparent',
                   border: 'none',
                   cursor: 'pointer',
+                  transition: 'all 0.12s ease',
                 }}
               >
                 {view === 'iso' && '360°'}
@@ -1411,52 +1658,54 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
           </div>
         </div>
 
-        {/* Right: PPF Film Finish & Turntable Rotation */}
+        {/* Right: PPF Film Finish (realistic only) & Turntable Rotation */}
         <div style={{ display: 'flex', gap: '8px', pointerEvents: 'auto' }}>
-          <div
-            style={{
-              display: 'flex',
-              gap: '2px',
-              background: 'rgba(14, 16, 20, 0.88)',
-              padding: '2px',
-              borderRadius: '6px',
-              border: '1px solid var(--border-card)',
-              backdropFilter: 'blur(6px)',
-            }}
-          >
-            <button
-              type="button"
-              onClick={() => setPpfFinish('GLOSS')}
+          {!isMinimal && (
+            <div
               style={{
-                padding: '4px 10px',
-                borderRadius: '4px',
-                fontSize: '0.7rem',
-                fontWeight: ppfFinish === 'GLOSS' ? 600 : 500,
-                color: ppfFinish === 'GLOSS' ? '#ffffff' : 'var(--text-secondary)',
-                background: ppfFinish === 'GLOSS' ? 'var(--bg-card-hover)' : 'transparent',
-                border: 'none',
-                cursor: 'pointer',
+                display: 'flex',
+                gap: '2px',
+                background: hudBg,
+                padding: '2px',
+                borderRadius: '6px',
+                border: hudBorder,
+                backdropFilter: 'blur(6px)',
               }}
             >
-              Gloss
-            </button>
-            <button
-              type="button"
-              onClick={() => setPpfFinish('MATTE')}
-              style={{
-                padding: '4px 10px',
-                borderRadius: '4px',
-                fontSize: '0.7rem',
-                fontWeight: ppfFinish === 'MATTE' ? 600 : 500,
-                color: ppfFinish === 'MATTE' ? '#ffffff' : 'var(--text-secondary)',
-                background: ppfFinish === 'MATTE' ? 'var(--bg-card-hover)' : 'transparent',
-                border: 'none',
-                cursor: 'pointer',
-              }}
-            >
-              Matte
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setPpfFinish('GLOSS')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '4px',
+                  fontSize: '0.7rem',
+                  fontWeight: ppfFinish === 'GLOSS' ? 600 : 500,
+                  color: ppfFinish === 'GLOSS' ? '#ffffff' : 'var(--text-secondary)',
+                  background: ppfFinish === 'GLOSS' ? 'var(--bg-card-hover)' : 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                }}
+              >
+                Gloss
+              </button>
+              <button
+                type="button"
+                onClick={() => setPpfFinish('MATTE')}
+                style={{
+                  padding: '4px 10px',
+                  borderRadius: '4px',
+                  fontSize: '0.7rem',
+                  fontWeight: ppfFinish === 'MATTE' ? 600 : 500,
+                  color: ppfFinish === 'MATTE' ? '#ffffff' : 'var(--text-secondary)',
+                  background: ppfFinish === 'MATTE' ? 'var(--bg-card-hover)' : 'transparent',
+                  border: 'none',
+                  cursor: 'pointer',
+                }}
+              >
+                Matte
+              </button>
+            </div>
+          )}
 
           <button
             type="button"
@@ -1465,15 +1714,16 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
               display: 'flex',
               alignItems: 'center',
               gap: '6px',
-              padding: '5px 10px',
-              borderRadius: '6px',
+              padding: '5px 11px',
+              borderRadius: '8px',
               fontSize: '0.7rem',
               fontWeight: 500,
-              color: isRotating ? '#ffffff' : 'var(--text-secondary)',
-              background: isRotating ? 'var(--bg-card-hover)' : 'rgba(14, 16, 20, 0.88)',
-              border: `1px solid ${isRotating ? 'var(--text-secondary)' : 'var(--border-card)'}`,
+              color: isRotating ? hudActiveFg : hudMuted,
+              background: isRotating ? hudActiveBg : hudBg,
+              border: hudBorder,
               cursor: 'pointer',
-              backdropFilter: 'blur(6px)',
+              backdropFilter: 'blur(8px)',
+              transition: 'all 0.12s ease',
             }}
           >
             <RotateCw style={{ width: 12, height: 12 }} />
@@ -1489,18 +1739,18 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
             position: 'absolute',
             bottom: 36,
             left: 14,
-            background: 'rgba(14, 16, 20, 0.94)',
-            border: '1px solid var(--border-highlight)',
-            borderRadius: '6px',
-            padding: '12px 16px',
-            backdropFilter: 'blur(8px)',
+            background: hudBg,
+            border: hudBorder,
+            borderRadius: '8px',
+            padding: isMinimal ? '9px 14px' : '12px 16px',
+            backdropFilter: 'blur(10px)',
             pointerEvents: 'none',
             zIndex: 10,
-            minWidth: '240px',
+            minWidth: isMinimal ? '200px' : '240px',
           }}
         >
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '12px' }}>
-            <span style={{ fontSize: '0.85rem', fontWeight: 600, color: '#ffffff' }}>
+            <span style={{ fontSize: '0.84rem', fontWeight: 600, color: hudText }}>
               {hoveredMeta.spanishName || hoveredMeta.name}
             </span>
             <span
@@ -1508,12 +1758,17 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
               style={{
                 fontSize: '0.62rem',
                 fontWeight: 600,
-                padding: '1px 6px',
-                borderRadius: '3px',
+                padding: '2px 7px',
+                borderRadius: '999px',
                 background: selectedPanelIds.includes(hoveredMeta.id)
-                  ? 'var(--accent-red)'
+                  ? isMinimal
+                    ? hudActiveBg
+                    : 'var(--accent-red)'
+                  : isMinimal
+                  ? 'transparent'
                   : 'var(--bg-card)',
-                color: '#ffffff',
+                color: selectedPanelIds.includes(hoveredMeta.id) ? hudActiveFg : hudMuted,
+                border: isMinimal ? hudBorder : 'none',
                 textTransform: 'uppercase',
               }}
             >
@@ -1521,23 +1776,25 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
             </span>
           </div>
 
-          <div
-            className="mono"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '12px',
-              marginTop: '6px',
-              fontSize: '0.7rem',
-              color: 'var(--text-secondary)',
-            }}
-          >
-            <span>{hoveredMeta.cutWidth} × {hoveredMeta.cutLength}m</span>
-            <span>·</span>
-            <span>{hoveredMeta.sqMeters} m²</span>
-            <span>·</span>
-            <span>{hoveredMeta.laborHours}h</span>
-          </div>
+          {!isMinimal && (
+            <div
+              className="mono"
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: '12px',
+                marginTop: '6px',
+                fontSize: '0.7rem',
+                color: 'var(--text-secondary)',
+              }}
+            >
+              <span>{hoveredMeta.cutWidth} × {hoveredMeta.cutLength}m</span>
+              <span>·</span>
+              <span>{hoveredMeta.sqMeters} m²</span>
+              <span>·</span>
+              <span>{hoveredMeta.laborHours}h</span>
+            </div>
+          )}
         </div>
       )}
 
@@ -1549,7 +1806,11 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
           bottom: 12,
           left: 14,
           fontSize: '0.62rem',
-          color: 'rgba(255, 255, 255, 0.28)',
+          color: isMinimal
+            ? isLight
+              ? 'rgba(24, 24, 27, 0.38)'
+              : 'rgba(244, 244, 245, 0.34)'
+            : 'rgba(255, 255, 255, 0.28)',
           pointerEvents: 'none',
           letterSpacing: '0.04em',
         }}
