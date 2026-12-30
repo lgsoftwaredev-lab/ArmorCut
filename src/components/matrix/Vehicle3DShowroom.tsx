@@ -8,6 +8,12 @@ import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
 import { MeshoptDecoder } from 'three/examples/jsm/libs/meshopt_decoder.module.js';
 import { mergeVertices } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 import { STANDARD_PANELS } from '@/data/materialsAndPanels';
+import {
+  getVehicle3DConfig,
+  resolveCanonicalPanelId,
+  STANDARD_MATERIAL_KEYWORDS,
+  classifyNormalizedPanel,
+} from '@/data/vehicle3dConfigs';
 import { RotateCw, Shield, Eye, Layers, Check, LayoutGrid, Sparkles } from 'lucide-react';
 
 interface Vehicle3DShowroomProps {
@@ -553,6 +559,24 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       }
 
       // 3. Golf GTI MK7 / BMW M2 G87 (Longitudinal Z, +Z = Front, +X = Left / Conductor, -X = Right / Acompañante)
+      const isKnownZModel =
+        meshLowerName.includes('phong2sg1') ||
+        matLowerName.includes('m2coupeg87');
+
+      // Generic zero-config fallback for any NEW future .glb model (normalized 0..1 coordinates)
+      if (!isKnownZModel) {
+        const spanX = Math.max(dimX, 0.001);
+        const spanY = Math.max(dimY, 0.001);
+        const spanZ = Math.max(dimZ, 0.001);
+        const uCenter = ((cx - minCoordX) / spanX) * 2 - 1;
+        const uSpan = ((maxX - minX) / spanX) * 2;
+        const vCenter = (cy - minCoordY) / spanY;
+        const wCenter = (cz - minCoordZ) / spanZ;
+        const wMin = (minZ - minCoordZ) / spanZ;
+        const wMax = (maxZ - minCoordZ) / spanZ;
+        return classifyNormalizedPanel(uCenter, vCenter, wCenter, wMin, wMax, uSpan);
+      }
+
       const isG87Paint = matLowerName.includes('m2coupeg87');
       const widthX = maxX - minX;
       // Side Mirror Caps inside G87 Paint_Material1 (|X| > 0.86, Y[0.82..1.08], Z[0.15..0.60])
@@ -756,6 +780,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
 
     const isMinimal = visualStyle === 'minimalist';
     const isLightInit = themeRef.current === 'light';
+    const v3dConfig = getVehicle3DConfig(vehicleModelPath);
 
     // 1. Scene
     const scene = new THREE.Scene();
@@ -764,11 +789,12 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     );
     sceneRef.current = scene;
 
-    // 2. Camera (auto-adapt distance on narrow/portrait mobile viewports so the full car never clips)
+    // 2. Camera (auto-adapt distance on narrow/portrait mobile viewports + per-category multiplier)
     const initialAspect = container.clientWidth / Math.max(container.clientHeight, 1);
     const portraitDistScale = initialAspect < 1.2 ? Math.min(1.65, 1.28 / Math.max(initialAspect, 0.72)) : 1.0;
+    const totalDistScale = portraitDistScale * v3dConfig.camera.distanceMultiplier;
     const camera = new THREE.PerspectiveCamera(38, initialAspect, 0.1, 100);
-    camera.position.set(3.9 * portraitDistScale, 1.9 * portraitDistScale, 3.9 * portraitDistScale);
+    camera.position.set(3.9 * totalDistScale, 1.9 * totalDistScale, 3.9 * totalDistScale);
     cameraRef.current = camera;
 
     // 3. Renderer (minimalist mode disables shadows & tone mapping for crisp whites & 60fps)
@@ -792,7 +818,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     const controls = new OrbitControls(camera, renderer.domElement);
     controls.enableDamping = true;
     controls.dampingFactor = 0.05;
-    controls.target.set(0, 0.62, 0); // Visual center of car
+    controls.target.set(0, v3dConfig.camera.targetY, 0); // Visual center of car per category/model
     controls.maxPolarAngle = Math.PI / 2 - 0.02; // Never clip under floor
     controls.minDistance = 2.0;
     controls.maxDistance = 12.5;
@@ -955,23 +981,18 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
             mesh.receiveShadow = true;
             const name = (mesh.name || '').toLowerCase();
 
+            // 0. Standardized Canonical Naming (`armorcut_<panelId>`) — zero-config for all future models
+            const canonicalPanelId = resolveCanonicalPanelId(name);
+            if (canonicalPanelId) {
+              registerPanelMesh(mesh, canonicalPanelId);
+              return;
+            }
+
             // 1. Discard non-PPF internal details (engine, interior, mechanical, chassis, exhaust, screws)
+            const extraDiscard = v3dConfig.extraDiscardKeywords || [];
             if (
-              name.includes('engine') ||
-              name.includes('interior') ||
-              name.includes('seat') ||
-              name.includes('dash') ||
-              name.includes('steering') ||
-              name.includes('pedal') ||
-              name.includes('underbody') ||
-              name.includes('mechanical') ||
-              name.includes('suspension') ||
-              name.includes('screw') ||
-              name.includes('bolt') ||
-              name.includes('chassis') ||
-              name.includes('exhaust') ||
-              name.includes('gap_fill') ||
-              name.includes('pipe') ||
+              STANDARD_MATERIAL_KEYWORDS.discard.some((kw) => name.includes(kw)) ||
+              extraDiscard.some((kw) => name.includes(kw)) ||
               (name.includes('polysurface') && name.includes('silver'))
             ) {
               mesh.visible = false;
@@ -1208,17 +1229,19 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
             if (name.includes('carbon1_geo_loda')) { registerPanelMesh(mesh, 'roof'); return; }
             if (name.includes('paint_geo_loda') || name.includes('paint_material')) { paintMeshesToSplit.push(mesh); return; }
 
-            // 8. Golf GTI MK7 (golf_gti_mk7.glb) & Generic Paint Meshes
+            // 8. Golf GTI MK7 (golf_gti_mk7.glb) & Standardized Generic Paint Meshes for future models
+            const extraPaint = v3dConfig.extraPaintKeywords || [];
+            const isGenericStandardPaint =
+              (STANDARD_MATERIAL_KEYWORDS.paint.some((kw) => name.includes(kw) || matName.includes(kw)) ||
+                extraPaint.some((kw) => name.includes(kw) || matName.includes(kw))) &&
+              !STANDARD_MATERIAL_KEYWORDS.paintExclude.some((kw) => name.includes(kw)) &&
+              !name.includes('phong3');
+
             if (
               name.includes('phong2sg1') ||
               name.includes('phong10sg1') ||
               name.includes('phong11sg1') ||
-              (name.includes('carpaint') &&
-                !name.includes('phong3') &&
-                !name.includes('trim') &&
-                !name.includes('hinges') &&
-                !name.includes('rim') &&
-                !name.includes('wheel'))
+              isGenericStandardPaint
             ) {
               paintMeshesToSplit.push(mesh);
               return;
@@ -1307,21 +1330,22 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
 
         scene.add(car);
 
-        // Minimalist 12-triangle solid inner chassis/wheel-well occluder (0% FPS cost, prevents hollow see-through arches)
-        if (isMinimal && minimalCoreMatRef.current) {
+        // Minimalist 12-triangle solid inner chassis/wheel-well occluder (driven by Vehicle3DConfig per category/model)
+        if (isMinimal && minimalCoreMatRef.current && v3dConfig.occluder.enabled) {
           const finalBox = new THREE.Box3().setFromObject(car);
           const finalSize = finalBox.getSize(new THREE.Vector3());
           const finalCenter = finalBox.getCenter(new THREE.Vector3());
+          const { widthRatio, heightRatio, lengthRatio, yCenterRatio } = v3dConfig.occluder;
           const coreGeo = new THREE.BoxGeometry(
-            finalSize.x * 0.66,
-            finalSize.y * 0.28,
-            finalSize.z * 0.72
+            finalSize.x * widthRatio,
+            finalSize.y * heightRatio,
+            finalSize.z * lengthRatio
           );
           const coreMesh = new THREE.Mesh(coreGeo, minimalCoreMatRef.current);
           coreMesh.name = 'minimal_inner_occluder';
           coreMesh.position.set(
             finalCenter.x,
-            finalBox.min.y + finalSize.y * 0.30,
+            finalBox.min.y + finalSize.y * yCenterRatio,
             finalCenter.z
           );
           coreMesh.userData = { isPanel: false };
@@ -1478,40 +1502,43 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     }
   };
 
-  // Camera presets (auto-scaled for portrait/mobile aspect ratios so bumpers never clip)
+  // Camera presets (auto-scaled for portrait/mobile aspect ratios + per-category Vehicle3DConfig)
   const setCameraAngle = useCallback((view: 'iso' | 'front' | 'side' | 'rear' | 'top') => {
     if (!cameraRef.current || !controlsRef.current) return;
     const camera = cameraRef.current;
     const controls = controlsRef.current;
     setActiveCameraAngle(view);
 
+    const v3dConfig = getVehicle3DConfig(vehicleModelPath);
     const aspect = camera.aspect || 1;
-    const dScale = aspect < 1.2 ? Math.min(1.65, 1.28 / Math.max(aspect, 0.72)) : 1.0;
+    const portraitScale = aspect < 1.2 ? Math.min(1.65, 1.28 / Math.max(aspect, 0.72)) : 1.0;
+    const dScale = portraitScale * v3dConfig.camera.distanceMultiplier;
+    const ty = v3dConfig.camera.targetY;
 
     switch (view) {
       case 'iso':
         camera.position.set(3.9 * dScale, 1.9 * dScale, 3.9 * dScale);
-        controls.target.set(0, 0.62, 0);
+        controls.target.set(0, ty, 0);
         break;
       case 'front':
         camera.position.set(0, 0.95 * dScale, 4.1 * dScale);
-        controls.target.set(0, 0.62, 0.2);
+        controls.target.set(0, ty, 0.2);
         break;
       case 'side':
         camera.position.set(4.3 * dScale, 0.85 * dScale, 0);
-        controls.target.set(0, 0.62, 0);
+        controls.target.set(0, ty, 0);
         break;
       case 'rear':
         camera.position.set(0, 0.95 * dScale, -4.1 * dScale);
-        controls.target.set(0, 0.62, -0.2);
+        controls.target.set(0, ty, -0.2);
         break;
       case 'top':
         camera.position.set(0, 4.8 * dScale, 0.01);
-        controls.target.set(0, 0.62, 0);
+        controls.target.set(0, ty, 0);
         break;
     }
     controls.update();
-  }, []);
+  }, [vehicleModelPath]);
 
   // Listen for interactive Demo Tour camera/rotation commands
   useEffect(() => {
