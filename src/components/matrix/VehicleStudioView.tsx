@@ -5,6 +5,7 @@ import { DemoActionDetail } from '@/components/DemoTourOverlay';
 import {
   PPFRoll,
   MaterialGrade,
+  ClientQuoteRequest,
 } from '@/types/ppf';
 import {
   VEHICLE_CATALOG,
@@ -29,8 +30,12 @@ import {
 
 interface VehicleStudioViewProps {
   rolls: PPFRoll[];
+  incomingRequest?: ClientQuoteRequest | null;
+  onClearIncomingRequest?: () => void;
   onOpenNewJobWithData: (data: {
     vehicle: string;
+    clientName?: string;
+    licensePlate?: string;
     parts: string[];
     metersUsed: number;
     notes: string;
@@ -40,6 +45,8 @@ interface VehicleStudioViewProps {
 
 export const VehicleStudioView: React.FC<VehicleStudioViewProps> = ({
   rolls,
+  incomingRequest = null,
+  onClearIncomingRequest,
   onOpenNewJobWithData,
 }) => {
   const [studioScreen, setStudioScreen] = useState<'CATALOG' | 'STUDIO'>('CATALOG');
@@ -67,6 +74,21 @@ export const VehicleStudioView: React.FC<VehicleStudioViewProps> = ({
   });
 
   const [isPlotterModalOpen, setIsPlotterModalOpen] = useState(false);
+
+  // Hydrate Studio / Cutting Table when opened from a client quote request
+  useEffect(() => {
+    if (!incomingRequest) return;
+    const matched = VEHICLE_CATALOG[incomingRequest.vehicleId];
+    if (matched) {
+      setCatalogBrand(matched.brand);
+      setSelectedVehicleId(matched.id);
+    }
+    if (incomingRequest.panelIds.length > 0) {
+      setSelectedPanelIds(incomingRequest.panelIds);
+    }
+    setMaterialGrade(incomingRequest.materialGrade || 'PREMIUM');
+    setStudioScreen('STUDIO');
+  }, [incomingRequest]);
 
   // Listen for interactive Demo Tour actions
   useEffect(() => {
@@ -158,10 +180,14 @@ export const VehicleStudioView: React.FC<VehicleStudioViewProps> = ({
 
     onOpenNewJobWithData({
       vehicle: vehicle.name,
+      clientName: incomingRequest?.clientName,
+      licensePlate: incomingRequest?.licensePlate,
       parts: panelNames,
       metersUsed: calcResult.billedLinearMeters,
       rollId: selectedRollId,
-      notes: `Orden generada desde Studio (${calcResult.selectedPanels.length} piezas, ${calcResult.sqMetersTotal} m² netos, eficiencia ${calcResult.nesting.efficiencyPercent}%)`,
+      notes: incomingRequest
+        ? `Solicitud ${incomingRequest.code} (${incomingRequest.clientName}) — ${calcResult.selectedPanels.length} piezas, ${calcResult.sqMetersTotal} m² netos, eficiencia ${calcResult.nesting.efficiencyPercent}%`
+        : `Orden generada desde Mesa de Corte (${calcResult.selectedPanels.length} piezas, ${calcResult.sqMetersTotal} m² netos, eficiencia ${calcResult.nesting.efficiencyPercent}%)`,
     });
   };
 
@@ -188,6 +214,52 @@ export const VehicleStudioView: React.FC<VehicleStudioViewProps> = ({
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 'var(--space-4)', width: '100%' }}>
+      {incomingRequest && (
+        <div
+          style={{
+            background: 'rgba(230, 25, 55, 0.1)',
+            border: '1px solid rgba(230, 25, 55, 0.4)',
+            borderRadius: 'var(--radius-lg)',
+            padding: '10px 16px',
+            display: 'flex',
+            flexWrap: 'wrap',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '10px',
+            fontSize: '0.8rem',
+          }}
+        >
+          <div style={{ display: 'flex', alignItems: 'center', gap: '10px', flexWrap: 'wrap' }}>
+            <span
+              className="mono"
+              style={{
+                fontSize: '0.7rem',
+                fontWeight: 700,
+                padding: '2px 7px',
+                borderRadius: '4px',
+                background: 'var(--accent-red)',
+                color: '#ffffff',
+              }}
+            >
+              {incomingRequest.code}
+            </span>
+            <span>
+              Solicitud de <strong>{incomingRequest.clientName}</strong> ({incomingRequest.clientPhone})
+              {incomingRequest.licensePlate ? ` · ${incomingRequest.licensePlate}` : ''}
+            </span>
+          </div>
+          {onClearIncomingRequest && (
+            <button
+              type="button"
+              onClick={onClearIncomingRequest}
+              className="btn btn-secondary btn-sm"
+            >
+              Desvincular solicitud
+            </button>
+          )}
+        </div>
+      )}
+
       {/* 1. ARCHITECTURAL STUDIO BAR */}
       <div
         style={{

@@ -6,14 +6,18 @@ import {
   PPFJobConsumption,
   CreateRollInput,
   CreateJobInput,
+  ClientQuoteRequest,
+  QuoteRequestStatus,
 } from '@/types/ppf';
 import { StockService } from '@/lib/stockService';
+import { QuoteService } from '@/lib/quoteService';
 import { Header, AppTab } from '@/components/Header';
 import { RollCard } from '@/components/RollCard';
 import { NewRollModal } from '@/components/NewRollModal';
 import { NewJobModal, InitialJobData } from '@/components/NewJobModal';
 import { JobsHistoryView } from '@/components/JobsHistoryView';
 import { MetricsView } from '@/components/MetricsView';
+import { QuoteRequestsView } from '@/components/QuoteRequestsView';
 import { VehicleStudioView } from '@/components/matrix/VehicleStudioView';
 import { PlusCarsLogo } from '@/components/brand/PlusCarsBrand';
 import { DemoTourOverlay, DemoActionDetail } from '@/components/DemoTourOverlay';
@@ -32,6 +36,8 @@ export default function ArmorCutDashboard() {
   // Core Data State
   const [rolls, setRolls] = useState<PPFRoll[]>([]);
   const [jobs, setJobs] = useState<PPFJobConsumption[]>([]);
+  const [quoteRequests, setQuoteRequests] = useState<ClientQuoteRequest[]>([]);
+  const [activeCuttingRequest, setActiveCuttingRequest] = useState<ClientQuoteRequest | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
 
@@ -78,12 +84,14 @@ export default function ArmorCutDashboard() {
     setIsLoading(true);
     setLoadError(null);
     try {
-      const [fetchedRolls, fetchedJobs] = await Promise.all([
+      const [fetchedRolls, fetchedJobs, fetchedRequests] = await Promise.all([
         StockService.getRolls(),
         StockService.getJobs(),
+        QuoteService.getRequests(),
       ]);
       setRolls(fetchedRolls);
       setJobs(fetchedJobs);
+      setQuoteRequests(fetchedRequests);
     } catch (err) {
       console.error('Error loading inventory data:', err);
       setLoadError('No se pudo sincronizar el inventario. Verifica la conexión e intenta nuevamente.');
@@ -140,6 +148,64 @@ export default function ArmorCutDashboard() {
     [loadData]
   );
 
+  // Handlers for Client Quote Requests
+  const handleUpdateRequestStatus = useCallback(
+    async (id: string, status: QuoteRequestStatus) => {
+      await QuoteService.updateStatus(id, status);
+      await loadData();
+    },
+    [loadData]
+  );
+
+  const handleDeleteRequest = useCallback(
+    async (id: string) => {
+      await QuoteService.deleteRequest(id);
+      if (activeCuttingRequest?.id === id) {
+        setActiveCuttingRequest(null);
+      }
+      await loadData();
+    },
+    [activeCuttingRequest, loadData]
+  );
+
+  const handleOpenRequestInCuttingTable = useCallback(
+    async (request: ClientQuoteRequest) => {
+      setActiveCuttingRequest(request);
+      if (request.status === 'PENDING') {
+        await QuoteService.updateStatus(request.id, 'IN_CUTTING');
+        await loadData();
+      }
+      setActiveTab('STUDIO');
+    },
+    [loadData]
+  );
+
+  const handleConvertRequestToJob = useCallback(
+    async (request: ClientQuoteRequest, estimatedLinearMeters: number) => {
+      setEditingJob(null);
+      setPreselectedRoll(null);
+      setInitialJobData({
+        vehicle: request.vehicleName,
+        clientName: request.clientName,
+        licensePlate: request.licensePlate,
+        parts: request.panelNames,
+        metersUsed: estimatedLinearMeters,
+        notes: `Orden generada desde solicitud ${request.code} (${request.clientPhone})${request.notes ? ` · ${request.notes}` : ''}`,
+      });
+      setIsNewJobModalOpen(true);
+      if (request.status === 'PENDING') {
+        await QuoteService.updateStatus(request.id, 'IN_CUTTING');
+        await loadData();
+      }
+    },
+    [loadData]
+  );
+
+  const pendingRequestsCount = useMemo(
+    () => quoteRequests.filter((r) => r.status === 'PENDING').length,
+    [quoteRequests]
+  );
+
   // Memoized Stats calculation
   const stats = useMemo(
     () => StockService.calculateStats(rolls, jobs, 3.0),
@@ -178,6 +244,7 @@ export default function ArmorCutDashboard() {
         lowStockCount={stats.lowStockRolls.length}
         totalJobsCount={jobs.length}
         rollsCount={rolls.length}
+        pendingRequestsCount={pendingRequestsCount}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         onRefresh={loadData}
@@ -381,6 +448,17 @@ export default function ArmorCutDashboard() {
           </div>
         )}
 
+        {/* Tab 1.5: CLIENT QUOTE REQUESTS INBOX */}
+        {activeTab === 'REQUESTS' && (
+          <QuoteRequestsView
+            requests={quoteRequests}
+            onOpenInCuttingTable={handleOpenRequestInCuttingTable}
+            onConvertToJob={handleConvertRequestToJob}
+            onUpdateStatus={handleUpdateRequestStatus}
+            onDeleteRequest={handleDeleteRequest}
+          />
+        )}
+
         {/* Tab 2: JOBS HISTORY VIEW */}
         {activeTab === 'JOBS' && (
           <JobsHistoryView
@@ -408,6 +486,8 @@ export default function ArmorCutDashboard() {
         {activeTab === 'STUDIO' && (
           <VehicleStudioView
             rolls={rolls}
+            incomingRequest={activeCuttingRequest}
+            onClearIncomingRequest={() => setActiveCuttingRequest(null)}
             onOpenNewJobWithData={(data) => {
               setEditingJob(null);
               setInitialJobData(data);

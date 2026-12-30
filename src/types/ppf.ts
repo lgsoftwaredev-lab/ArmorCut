@@ -170,3 +170,37 @@ export interface NestingResult {
   efficiencyPercent: number;   // Rendimiento de empaquetado (ej: 88%)
   placements: NestingPlacement[];
 }
+
+/* ==============================================================================
+   SOLICITUDES DE CLIENTES (PORTAL 3D PÚBLICO -> BACKOFFICE TALLER)
+   ============================================================================== */
+
+export type QuoteRequestStatus =
+  | 'PENDING'
+  | 'IN_CUTTING'
+  | 'COMPLETED'
+  | 'ARCHIVED';
+
+export interface ClientQuoteRequest {
+  id: string;
+  code: string;                // e.g. "SOL-2026-0142"
+  vehicleId: string;           // Slug del catálogo (e.g. "golf_gti_mk7_5p")
+  vehicleName: string;
+  vehicleBrand: string;
+  vehicleYear?: number;
+  licensePlate?: string;
+  panelIds: string[];          // IDs exactos para enlazar con la Mesa de Corte 2D
+  panelNames: string[];
+  materialGrade: MaterialGrade;
+  clientName: string;
+  clientPhone: string;
+  clientEmail?: string;
+  notes?: string;
+  status: QuoteRequestStatus;
+  createdAt: string;
+}
+
+export type CreateQuoteRequestInput = Omit<
+  ClientQuoteRequest,
+  'id' | 'code' | 'status' | 'createdAt'
+>;
