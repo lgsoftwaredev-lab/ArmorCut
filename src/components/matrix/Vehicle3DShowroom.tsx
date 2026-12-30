@@ -1313,15 +1313,15 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
           const finalSize = finalBox.getSize(new THREE.Vector3());
           const finalCenter = finalBox.getCenter(new THREE.Vector3());
           const coreGeo = new THREE.BoxGeometry(
-            finalSize.x * 0.70,
-            finalSize.y * 0.42,
-            finalSize.z * 0.76
+            finalSize.x * 0.66,
+            finalSize.y * 0.28,
+            finalSize.z * 0.72
           );
           const coreMesh = new THREE.Mesh(coreGeo, minimalCoreMatRef.current);
           coreMesh.name = 'minimal_inner_occluder';
           coreMesh.position.set(
             finalCenter.x,
-            finalBox.min.y + finalSize.y * 0.44,
+            finalBox.min.y + finalSize.y * 0.30,
             finalCenter.z
           );
           coreMesh.userData = { isPanel: false };
