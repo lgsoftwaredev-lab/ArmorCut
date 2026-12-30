@@ -276,6 +276,7 @@ export const ClientConfiguratorView: React.FC = () => {
         flexDirection: 'column',
         background: p.bg,
         color: p.text,
+        overflowX: 'clip',
         transition: 'background-color 0.2s ease, color 0.2s ease',
       }}
     >
@@ -809,7 +810,7 @@ export const ClientConfiguratorView: React.FC = () => {
               }}
             >
               {/* Left: Seamless 3D Blueprint Canvas + Quick Kits */}
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px' }}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '18px', minWidth: 0, maxWidth: '100%' }}>
                 <div
                   style={{
                     borderRadius: '14px',
@@ -916,6 +917,8 @@ export const ClientConfiguratorView: React.FC = () => {
                   display: 'flex',
                   flexDirection: 'column',
                   gap: '14px',
+                  minWidth: 0,
+                  maxWidth: '100%',
                 }}
               >
                 <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between' }}>
@@ -1045,8 +1048,9 @@ export const ClientConfiguratorView: React.FC = () => {
                   })}
                 </div>
 
-                {/* Primary CTA */}
+                {/* Primary CTA (Desktop only — mobile uses fixed sticky bottom bar) */}
                 <div
+                  className="minimal-desktop-only"
                   style={{
                     borderTop: `1px solid ${p.border}`,
                     paddingTop: '14px',
@@ -1591,7 +1595,7 @@ export const ClientConfiguratorView: React.FC = () => {
         }
         @media (max-width: 960px) {
           .minimal-config-grid {
-            grid-template-columns: 1fr !important;
+            grid-template-columns: minmax(0, 1fr) !important;
             gap: 16px !important;
           }
         }
