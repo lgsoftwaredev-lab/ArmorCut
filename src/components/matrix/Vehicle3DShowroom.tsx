@@ -422,9 +422,14 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         if (cx >= 0.40 && cx <= 1.70 && Math.abs(cy) > 0.65) {
           return cy < 0 ? 'fender_left' : 'fender_right';
         }
-        if (cx >= 1.35 && cx <= 3.80) {
+        // Rear quarter panels extend back along both sides above the rear bumper (|cy| > 0.55, cz > 1.35)
+        if (cx >= 1.35 && (cx <= 3.80 || (Math.abs(cy) > 0.55 && cz > 1.35))) {
           return cy < 0 ? 'quarter_left' : 'quarter_right';
         }
+        // Roof shark-fin / upper roof strip
+        if (cz > 2.20 && Math.abs(cy) < 0.40) return 'roof';
+        // Upper rear tailgate / hatch panels inside EX_CARPAINT (centered, above bumper)
+        if (cx > 4.00 && Math.abs(cy) < 0.40 && cz > 1.55) return 'trunk';
         if (cx > 3.80) return 'bumper_rear';
         return cx > 2.0 ? 'bumper_rear' : 'bumper_front';
       }
@@ -432,6 +437,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       // 2. BMW M2 F87 (Longitudinal Y)
       if (isYAxisLongitudinal) {
         if (cz > 1.25 && Math.abs(cx) < 0.60) return 'roof';
+        if (cz < 0.45 && maxZ < 0.52 && Math.abs(cx) > 0.60) return 'rocker_panels';
         if (cz < 0.40) return 'rocker_panels';
         if (cx > 0.35) return 'quarter_left';
         if (cx < -0.35) return 'quarter_right';
