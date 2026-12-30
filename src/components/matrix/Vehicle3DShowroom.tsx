@@ -434,9 +434,11 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       }
 
       // 3. Golf GTI MK7 / BMW M2 G87 (Longitudinal Z, +Z = Front, +X = Left / Conductor, -X = Right / Acompañante)
+      const isG87Paint = matLowerName.includes('m2coupeg87');
+      const widthX = maxX - minX;
       // Side Mirror Caps inside G87 Paint_Material1 (|X| > 0.86, Y[0.82..1.08], Z[0.15..0.60])
       if (
-        matLowerName.includes('m2coupeg87') &&
+        isG87Paint &&
         Math.abs(cx) > 0.86 &&
         minY >= 0.82 &&
         maxY <= 1.08 &&
@@ -448,24 +450,26 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       // Rear spoiler / Clubsport wing / G87 ducktail
       if (
         (cz < -1.45 && cy > 1.15 && Math.abs(cx) < 0.60) ||
-        (matLowerName.includes('m2coupeg87') && cz < -2.05 && minY >= 0.86 && maxY <= 1.10 && Math.abs(cx) < 0.65)
+        (isG87Paint && cz < -2.05 && minY >= 0.86 && maxY <= 1.10 && Math.abs(cx) < 0.65)
       ) {
         return 'rear_spoiler';
       }
       // Roof panel
       if (cz > -1.55 && cz < -0.50 && cy > 1.18 && Math.abs(cx) < 0.60) return 'roof';
-      // Trunk / Hatch / Portón Trasero
-      if (cz < -1.65 && cy > 0.45 && Math.abs(cx) < 0.72) return 'trunk';
-      // Rear bumper
+      // Rear bumper (must run BEFORE trunk so wide/low rear bumpers never merge into trunk)
+      if (cz < -1.45 && (cy < 0.45 || (minY < 0.35 && widthX > 1.45))) return 'bumper_rear';
+      // Trunk / Hatch / Portón Trasero (centered around X=0, narrower than full bumper)
+      if (cz < -1.65 && cy > 0.45 && Math.abs(cx) < 0.30 && widthX <= 1.45) return 'trunk';
+      // Rear bumper fallback for secondary rear bumper pieces
       if (cz < -1.45 && cy < 0.68) return 'bumper_rear';
-      // Hood (Capot)
-      if (cz > 0.70 && cy > 0.48 && Math.abs(cx) < 0.85) return 'hood';
-      // Front bumper
-      if (cz > 1.40 && cy < 0.65) return 'bumper_front';
-      // Front fenders (cx > 0 is Left / Conductor, cx < 0 is Right / Acompañante)
-      if (cz >= 0.60 && cz <= 1.80 && cy >= 0.10 && minZ > 0.55) {
+      // Front fenders MUST run BEFORE hood (and hood requires centered |cx| < 0.35)
+      if (cz >= 0.60 && cz <= 1.80 && cy >= 0.10 && minZ > 0.55 && Math.abs(cx) > 0.45) {
         return cx > 0 ? 'fender_left' : 'fender_right';
       }
+      // Hood (Capot) — centered symmetrically around X=0
+      if (cz > 0.70 && cy > 0.48 && Math.abs(cx) < 0.35) return 'hood';
+      // Front bumper
+      if (cz > 1.40 && cy < 0.65) return 'bumper_front';
       // Door handles (Manijas de puerta independientes de la chapa de la puerta)
       if (
         minY >= 0.68 &&
@@ -476,6 +480,10 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         Math.abs(cx) > 0.80
       ) {
         return 'door_cups';
+      }
+      // Rocker panels / side skirts on G87 (low Y < 0.56 along sides, independent from rear quarters)
+      if (isG87Paint && maxY <= 0.56 && minY < 0.20 && Math.abs(cx) > 0.75) {
+        return 'rocker_panels';
       }
       // Rear Quarters & side body frame
       if (minZ < -0.65) {
