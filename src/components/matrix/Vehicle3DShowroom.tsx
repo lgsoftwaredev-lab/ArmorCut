@@ -47,8 +47,13 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
 
   // Map of panelId -> array of { mesh }
   const panelRegistrationsRef = useRef<Map<string, { mesh: THREE.Mesh }[]>>(new Map());
+  // Flat list of ONLY interactive panel meshes for ultra-fast raycasting
+  const interactiveMeshesRef = useRef<THREE.Mesh[]>([]);
   const raycasterRef = useRef(new THREE.Raycaster());
   const mouseRef = useRef(new THREE.Vector2());
+  const lastRaycastTimeRef = useRef<number>(0);
+  const pointerDownPosRef = useRef<{ x: number; y: number } | null>(null);
+  const isPointerDraggingRef = useRef<boolean>(false);
 
   // Automotive basic materials for authentic GLB model
   const chromeMatRef = useRef(
@@ -624,6 +629,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         panelRegistrationsRef.current.set(panelId, []);
       }
       panelRegistrationsRef.current.get(panelId)!.push({ mesh: pMesh });
+      interactiveMeshesRef.current.push(pMesh);
     });
 
     return panelGroup;
@@ -644,12 +650,13 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     camera.position.set(3.9, 1.9, 3.9);
     cameraRef.current = camera;
 
-    // 3. Renderer
+    // 3. Renderer (static shadow baking + capped DPR for smooth 60fps on laptops/HiDPI)
     const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance' });
     renderer.setSize(container.clientWidth, container.clientHeight);
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     renderer.shadowMap.enabled = true;
     renderer.shadowMap.type = THREE.PCFShadowMap;
+    renderer.shadowMap.autoUpdate = false; // Car is static: bake shadow map once after load
     renderer.toneMapping = THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure = 1.15;
     rendererRef.current = renderer;
@@ -674,8 +681,8 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     keySpot.angle = Math.PI / 4;
     keySpot.penumbra = 0.6;
     keySpot.castShadow = true;
-    keySpot.shadow.mapSize.width = 2048;
-    keySpot.shadow.mapSize.height = 2048;
+    keySpot.shadow.mapSize.width = 1024;
+    keySpot.shadow.mapSize.height = 1024;
     scene.add(keySpot);
 
     const fillLight1 = new THREE.DirectionalLight(0xffffff, 1.1);
@@ -710,10 +717,11 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     ringMesh.position.y = 0.002;
     scene.add(ringMesh);
 
-    // Load authentic Golf GTI Clubsport GLB Model
+    // Load authentic GLB Model
     setIsLoading(true);
     setLoadError(null);
     panelRegistrationsRef.current.clear();
+    interactiveMeshesRef.current = [];
 
     const dracoLoader = new DRACOLoader();
     dracoLoader.setDecoderPath('/draco/');
@@ -770,6 +778,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
             panelRegistrationsRef.current.set(panelId, []);
           }
           panelRegistrationsRef.current.get(panelId)!.push({ mesh });
+          interactiveMeshesRef.current.push(mesh);
         };
 
         car.traverse((child) => {
@@ -1068,6 +1077,8 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         });
 
         scene.add(car);
+        // Bake static shadows once after car is positioned & split
+        renderer.shadowMap.needsUpdate = true;
         setIsLoading(false);
         updateMaterialsRef.current?.();
       },
@@ -1081,10 +1092,11 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       }
     );
 
-    // Animation Loop
+    // Animation Loop (skip rendering when tab is hidden)
     let animId: number;
     const animate = () => {
       animId = requestAnimationFrame(animate);
+      if (document.hidden) return;
 
       if (controlsRef.current) {
         controlsRef.current.autoRotate = isRotatingRef.current;
@@ -1109,6 +1121,20 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       window.removeEventListener('resize', handleResize);
       cancelAnimationFrame(animId);
       controls.dispose();
+      dracoLoader.dispose();
+      if (carModelRef.current) {
+        carModelRef.current.traverse((obj) => {
+          const m = obj as THREE.Mesh;
+          if (m.isMesh) {
+            m.geometry?.dispose();
+            if (Array.isArray(m.material)) {
+              m.material.forEach((mat) => mat.dispose());
+            } else {
+              m.material?.dispose();
+            }
+          }
+        });
+      }
       renderer.dispose();
       if (renderer.domElement.parentNode) {
         renderer.domElement.parentNode.removeChild(renderer.domElement);
@@ -1116,60 +1142,84 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     };
   }, [vehicleModelPath, splitGLTFCarPaintIntoPanels]);
 
-  // Raycasting & Mouse Interaction
+  // Raycasting & Mouse Interaction (throttled & restricted to interactive panel meshes only)
+  const handlePointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    pointerDownPosRef.current = { x: e.clientX, y: e.clientY };
+    isPointerDraggingRef.current = false;
+  };
+
+  const handlePointerUp = () => {
+    pointerDownPosRef.current = null;
+  };
+
   const handlePointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    // Skip raycasting completely while orbiting/dragging camera
+    if (pointerDownPosRef.current) {
+      const dx = e.clientX - pointerDownPosRef.current.x;
+      const dy = e.clientY - pointerDownPosRef.current.y;
+      if (dx * dx + dy * dy > 25) {
+        isPointerDraggingRef.current = true;
+      }
+      return;
+    }
+
+    // Throttle hover raycasting to ~28Hz (~35ms) to avoid pegging CPU on high-Hz mice
+    const now = performance.now();
+    if (now - lastRaycastTimeRef.current < 35) return;
+    lastRaycastTimeRef.current = now;
+
     const rect = mountRef.current?.getBoundingClientRect();
-    if (!rect || !cameraRef.current || !sceneRef.current) return;
+    const targets = interactiveMeshesRef.current;
+    if (!rect || !cameraRef.current || targets.length === 0) return;
 
     mouseRef.current.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     mouseRef.current.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     raycasterRef.current.setFromCamera(mouseRef.current, cameraRef.current);
+    const intersects = raycasterRef.current.intersectObjects(targets, false);
 
-    if (carModelRef.current) {
-      const intersects = raycasterRef.current.intersectObjects(carModelRef.current.children, true);
-      let foundPanelId: string | null = null;
-
-      for (const hit of intersects) {
-        let cur: THREE.Object3D | null = hit.object;
-        while (cur && cur !== carModelRef.current) {
-          if (cur.userData && cur.userData.isPanel && cur.userData.panelId) {
-            foundPanelId = cur.userData.panelId;
-            break;
-          }
-          cur = cur.parent;
-        }
-        if (foundPanelId) break;
+    let foundPanelId: string | null = null;
+    for (const hit of intersects) {
+      const ud = hit.object.userData;
+      if (ud && ud.isPanel && ud.panelId) {
+        foundPanelId = ud.panelId;
+        break;
       }
+    }
 
-      if (foundPanelId !== hoveredPanelId) {
-        onHoverPanel(foundPanelId);
-      }
+    if (foundPanelId !== hoveredPanelId) {
+      onHoverPanel(foundPanelId);
     }
   };
 
   const handlePointerLeave = () => {
+    pointerDownPosRef.current = null;
+    isPointerDraggingRef.current = false;
     onHoverPanel(null);
   };
 
   const handleClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    // Ignore click if user was dragging to orbit the camera
+    if (isPointerDraggingRef.current) {
+      isPointerDraggingRef.current = false;
+      return;
+    }
+
     const rect = mountRef.current?.getBoundingClientRect();
-    if (!rect || !cameraRef.current || !sceneRef.current || !carModelRef.current) return;
+    const targets = interactiveMeshesRef.current;
+    if (!rect || !cameraRef.current || targets.length === 0) return;
 
     mouseRef.current.x = ((e.clientX - rect.left) / rect.width) * 2 - 1;
     mouseRef.current.y = -((e.clientY - rect.top) / rect.height) * 2 + 1;
 
     raycasterRef.current.setFromCamera(mouseRef.current, cameraRef.current);
-    const intersects = raycasterRef.current.intersectObjects(carModelRef.current.children, true);
+    const intersects = raycasterRef.current.intersectObjects(targets, false);
 
     for (const hit of intersects) {
-      let cur: THREE.Object3D | null = hit.object;
-      while (cur && cur !== carModelRef.current) {
-        if (cur.userData && cur.userData.isPanel && cur.userData.panelId) {
-          onTogglePanel(cur.userData.panelId);
-          return;
-        }
-        cur = cur.parent;
+      const ud = hit.object.userData;
+      if (ud && ud.isPanel && ud.panelId) {
+        onTogglePanel(ud.panelId);
+        return;
       }
     }
   };
@@ -1228,6 +1278,8 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       {/* Three.js Canvas Container */}
       <div
         ref={mountRef}
+        onPointerDown={handlePointerDown}
+        onPointerUp={handlePointerUp}
         onPointerMove={handlePointerMove}
         onPointerLeave={handlePointerLeave}
         onClick={handleClick}
