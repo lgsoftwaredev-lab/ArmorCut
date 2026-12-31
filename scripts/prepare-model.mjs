@@ -139,6 +139,7 @@ async function main() {
   let protectedPrims = 0;
   let simplifiedPrims = 0;
 
+  // Pass 1: Prune hidden interior, mechanical junk, and tiny caliper micro-bolts
   for (const n of doc.getRoot().listNodes()) {
     const m = n.getMesh();
     if (!m) continue;
@@ -151,26 +152,33 @@ async function main() {
       continue;
     }
 
-    // Prune tiny caliper micro-bolts (< 60 tris) without touching wheels/tires
     if (firstMat.includes('calliper') || firstMat.includes('caliper')) {
       const p = m.listPrimitives()[0];
       const tris = ((p.getIndices()?.getCount() || p.getAttribute('POSITION')?.getCount() || 0)) / 3;
       if (tris < 60) {
         n.setMesh(null);
         prunedNodes++;
-        continue;
       }
     }
+  }
 
-    for (const p of m.listPrimitives()) {
-      const matName = (p.getMaterial()?.getName() || '').toLowerCase();
-      const isProtected = PROTECT_KEYWORDS.some(
-        (kw) => mName.includes(kw) || matName.includes(kw)
-      );
-      if (isProtected) {
-        protectedPrims++;
-      } else if (simplifyPrimitive(p, 0.2, 0.015)) {
-        simplifiedPrims++;
+  // Pass 2: Only simplify non-protected secondary meshes if model is STILL heavy (> 140k tris)
+  const afterPrune = getStats(doc);
+  if (afterPrune.tris > 140000) {
+    for (const n of doc.getRoot().listNodes()) {
+      const m = n.getMesh();
+      if (!m) continue;
+      const mName = (m.getName() || n.getName() || '').toLowerCase();
+      for (const p of m.listPrimitives()) {
+        const matName = (p.getMaterial()?.getName() || '').toLowerCase();
+        const isProtected = PROTECT_KEYWORDS.some(
+          (kw) => mName.includes(kw) || matName.includes(kw)
+        );
+        if (isProtected) {
+          protectedPrims++;
+        } else if (simplifyPrimitive(p, 0.35, 0.008)) {
+          simplifiedPrims++;
+        }
       }
     }
   }

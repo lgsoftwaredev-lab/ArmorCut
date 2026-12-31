@@ -223,7 +223,8 @@ export const STANDARD_MATERIAL_KEYWORDS = {
   paintExclude: [
     'trim',
     'hinge',
-    'rim',
+    'rims',
+    '_rim',
     'wheel',
     'tire',
     'tyre',
