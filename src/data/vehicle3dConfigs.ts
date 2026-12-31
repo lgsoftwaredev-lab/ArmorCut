@@ -190,6 +190,12 @@ export function resolveCanonicalPanelId(rawName: string): string | null {
  */
 export const STANDARD_MATERIAL_KEYWORDS = {
   discard: [
+    'collider',
+    'colider',
+    'collision',
+    'hitbox',
+    'shadowmesh',
+    'shadow_mesh',
     'engine',
     'engbay',
     'interior',
@@ -260,41 +266,50 @@ export function classifyNormalizedPanel(
   uSpan: number
 ): string {
   const absU = Math.abs(uCenter);
+  const wSpan = wMax - wMin;
 
+  // Exterior side mirrors (protruding at sides around mid-front upper beltline)
+  if (absU > 0.85 && vCenter >= 0.55 && vCenter <= 0.75 && wCenter >= 0.50 && wCenter <= 0.72 && wSpan < 0.12) {
+    return 'mirrors';
+  }
+  // Door handles (compact protruding pieces along door beltline)
+  if (absU > 0.82 && vCenter >= 0.45 && vCenter <= 0.62 && wCenter >= 0.25 && wCenter <= 0.65 && wSpan < 0.08 && uSpan < 0.08) {
+    return 'door_cups';
+  }
   // Roof (top center)
-  if (vCenter > 0.78 && absU < 0.45 && wCenter > 0.20 && wCenter < 0.70) {
+  if (vCenter > 0.78 && absU < 0.52 && wCenter > 0.18 && wCenter < 0.72) {
     return 'roof';
   }
   // Rear spoiler (very top rear)
-  if (vCenter > 0.72 && wCenter <= 0.20 && absU < 0.50) {
+  if (vCenter > 0.72 && wCenter <= 0.18 && absU < 0.55) {
     return 'rear_spoiler';
   }
-  // Front bumper (frontmost low/full-width)
-  if (wCenter > 0.84 && vCenter < 0.48) {
+  // Front bumper (frontmost low or full-width)
+  if (wCenter > 0.86 && vCenter < 0.48) {
     return 'bumper_front';
   }
-  // Hood (centered front upper)
-  if (wCenter > 0.66 && vCenter >= 0.45 && absU < 0.35) {
+  // Hood (centered or mirror-split left/right half up to absU < 0.48)
+  if (wCenter > 0.66 && vCenter >= 0.46 && absU < 0.48) {
     return 'hood';
   }
   // Front fenders (front sides)
-  if (wCenter >= 0.62 && wMin > 0.56 && absU >= 0.45) {
+  if (wCenter >= 0.64 && wMin > 0.56 && absU >= 0.58) {
     return uCenter > 0 ? 'fender_left' : 'fender_right';
   }
   // Rear bumper (rearmost low or full-width)
-  if (wCenter < 0.16 && (vCenter < 0.45 || uSpan > 1.35)) {
+  if (wCenter < 0.14 && (vCenter < 0.40 || uSpan > 1.35)) {
     return 'bumper_rear';
   }
-  // Trunk / hatch (rearmost centered upper)
-  if (wCenter < 0.20 && vCenter >= 0.45 && absU < 0.35 && uSpan <= 1.35) {
+  // Trunk / hatch (rearmost centered or mirror-split left/right half)
+  if (wCenter < 0.18 && vCenter >= 0.40 && absU < 0.48 && uSpan <= 1.35) {
     return 'trunk';
   }
   // Rocker panels / side skirts (low along sides)
-  if (vCenter < 0.28 && absU > 0.65 && wCenter >= 0.22 && wCenter <= 0.72) {
+  if (vCenter < 0.28 && absU > 0.65 && wCenter >= 0.18 && wCenter <= 0.74) {
     return 'rocker_panels';
   }
   // Front doors (mid-front sides)
-  if (wCenter >= 0.38 && wCenter <= 0.64 && wMax <= 0.72 && vCenter < 0.75 && absU > 0.50) {
+  if (wCenter >= 0.36 && wCenter <= 0.65 && wMax <= 0.74 && vCenter < 0.78 && absU > 0.55) {
     return uCenter > 0 ? 'door_front_left' : 'door_front_right';
   }
   // Rear doors / rear quarters
@@ -303,5 +318,47 @@ export function classifyNormalizedPanel(
   }
 
   return wCenter >= 0.5 ? 'bumper_front' : 'bumper_rear';
+}
+
+/**
+ * Zero-config normalized glass & optical classifier (0..1 relative bounds)
+ * for merged glass meshes in future .glb models (e.g. `peugeot.004_glass_0`).
+ */
+export function classifyNormalizedGlass(
+  uCenter: number,
+  vCenter: number,
+  wCenter: number
+): string {
+  const absU = Math.abs(uCenter);
+
+  // Front headlights
+  if (wCenter > 0.78 && vCenter < 0.58) {
+    return 'headlights';
+  }
+  // Rear taillights
+  if (wCenter < 0.16 && vCenter < 0.58) {
+    return 'taillights';
+  }
+  // Sunroof / panoramic roof glass
+  if (vCenter > 0.86 && absU < 0.55 && wCenter >= 0.20 && wCenter <= 0.68) {
+    return 'sunroof';
+  }
+  // Front windshield
+  if (wCenter >= 0.50 && wCenter <= 0.82 && vCenter >= 0.55 && absU < 0.58) {
+    return 'windshield';
+  }
+  // Rear windshield
+  if (wCenter < 0.22 && vCenter >= 0.55 && absU < 0.58) {
+    return 'rear_windshield';
+  }
+  // Side windows (front vs rear)
+  if (absU >= 0.58 && vCenter >= 0.50) {
+    if (wCenter >= 0.36) {
+      return uCenter > 0 ? 'window_front_left' : 'window_front_right';
+    }
+    return uCenter > 0 ? 'window_rear_left' : 'window_rear_right';
+  }
+
+  return '__static__';
 }
 

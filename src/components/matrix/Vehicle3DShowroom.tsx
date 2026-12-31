@@ -13,6 +13,7 @@ import {
   resolveCanonicalPanelId,
   STANDARD_MATERIAL_KEYWORDS,
   classifyNormalizedPanel,
+  classifyNormalizedGlass,
 } from '@/data/vehicle3dConfigs';
 import { RotateCw, Shield, Eye, Layers, Check, LayoutGrid, Sparkles } from 'lucide-react';
 
@@ -367,7 +368,21 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
     const isSw4WindowsSplit =
       meshLowerName.includes('toyota_fortuner_ex_carpaint') &&
       meshLowerName.includes('windows_0');
-    const isOpticalOrGlassSplit = isGolfGlassOrLight || isG87WindowOrLight || isSw4LightsSplit || isSw4WindowsSplit;
+    const isGenericGlassSplit =
+      !isGolfGlassOrLight &&
+      !isG87WindowOrLight &&
+      !isSw4LightsSplit &&
+      !isSw4WindowsSplit &&
+      (meshLowerName.includes('glass') ||
+        meshLowerName.includes('window') ||
+        matLowerName.includes('glass') ||
+        matLowerName.includes('window'));
+    const isOpticalOrGlassSplit =
+      isGolfGlassOrLight ||
+      isG87WindowOrLight ||
+      isSw4LightsSplit ||
+      isSw4WindowsSplit ||
+      isGenericGlassSplit;
 
     // 3. High-precision component classifier based on topological bounds
     const classifyComponent = (
@@ -568,31 +583,33 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         const spanX = Math.max(dimX, 0.001);
         const spanY = Math.max(dimY, 0.001);
         const spanZ = Math.max(dimZ, 0.001);
+        let uCenter: number, uSpan: number, vCenter: number, wCenter: number, wMin: number, wMax: number;
         if (isYAxisLongitudinal) {
           // Z-up, +Y-forward, -X=Left/Conductor (standard Blender/GTA export like Peugeot 207)
-          const uCenter = -(((cx - minCoordX) / spanX) * 2 - 1);
-          const uSpan = ((maxX - minX) / spanX) * 2;
-          const vCenter = (cz - minCoordZ) / spanZ;
-          const wCenter = (cy - minCoordY) / spanY;
-          const wMin = (minY - minCoordY) / spanY;
-          const wMax = (maxY - minCoordY) / spanY;
-          return classifyNormalizedPanel(uCenter, vCenter, wCenter, wMin, wMax, uSpan);
+          uCenter = -(((cx - minCoordX) / spanX) * 2 - 1);
+          uSpan = ((maxX - minX) / spanX) * 2;
+          vCenter = (cz - minCoordZ) / spanZ;
+          wCenter = (cy - minCoordY) / spanY;
+          wMin = (minY - minCoordY) / spanY;
+          wMax = (maxY - minCoordY) / spanY;
+        } else if (isXAxisLongitudinal) {
+          uCenter = -(((cy - minCoordY) / spanY) * 2 - 1);
+          uSpan = ((maxY - minY) / spanY) * 2;
+          vCenter = (cz - minCoordZ) / spanZ;
+          wCenter = 1 - (cx - minCoordX) / spanX;
+          wMin = 1 - (maxX - minCoordX) / spanX;
+          wMax = 1 - (minX - minCoordX) / spanX;
+        } else {
+          uCenter = ((cx - minCoordX) / spanX) * 2 - 1;
+          uSpan = ((maxX - minX) / spanX) * 2;
+          vCenter = (cy - minCoordY) / spanY;
+          wCenter = (cz - minCoordZ) / spanZ;
+          wMin = (minZ - minCoordZ) / spanZ;
+          wMax = (maxZ - minCoordZ) / spanZ;
         }
-        if (isXAxisLongitudinal) {
-          const uCenter = -(((cy - minCoordY) / spanY) * 2 - 1);
-          const uSpan = ((maxY - minY) / spanY) * 2;
-          const vCenter = (cz - minCoordZ) / spanZ;
-          const wCenter = 1 - (cx - minCoordX) / spanX;
-          const wMin = 1 - (maxX - minCoordX) / spanX;
-          const wMax = 1 - (minX - minCoordX) / spanX;
-          return classifyNormalizedPanel(uCenter, vCenter, wCenter, wMin, wMax, uSpan);
+        if (isGenericGlassSplit) {
+          return classifyNormalizedGlass(uCenter, vCenter, wCenter);
         }
-        const uCenter = ((cx - minCoordX) / spanX) * 2 - 1;
-        const uSpan = ((maxX - minX) / spanX) * 2;
-        const vCenter = (cy - minCoordY) / spanY;
-        const wCenter = (cz - minCoordZ) / spanZ;
-        const wMin = (minZ - minCoordZ) / spanZ;
-        const wMax = (maxZ - minCoordZ) / spanZ;
         return classifyNormalizedPanel(uCenter, vCenter, wCenter, wMin, wMax, uSpan);
       }
 
@@ -1158,6 +1175,25 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
                 name.includes('toner'));
 
             if (isWindowGlass) {
+              // If this is a large merged multi-window mesh on a generic/new model, route to normalized splitter
+              mesh.geometry.computeBoundingBox();
+              const gBox = mesh.geometry.boundingBox;
+              const gSpan = gBox
+                ? Math.max(
+                    gBox.max.x - gBox.min.x,
+                    gBox.max.y - gBox.min.y,
+                    gBox.max.z - gBox.min.z
+                  )
+                : 0;
+              if (
+                gSpan > 1.8 &&
+                !name.includes('m2firby_') &&
+                !name.includes('toyota_fortuner_') &&
+                !name.startsWith('gti5d_')
+              ) {
+                paintMeshesToSplit.push(mesh);
+                return;
+              }
               mesh.material = new THREE.MeshStandardMaterial({
                 color: 0x050609, // Pitch black blackout tint
                 roughness: 0.03,

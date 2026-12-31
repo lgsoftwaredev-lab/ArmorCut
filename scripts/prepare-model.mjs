@@ -23,6 +23,7 @@ import { dedup, prune } from '@gltf-transform/functions';
 import { MeshoptSimplifier } from 'meshoptimizer';
 
 const DISCARD_KEYWORDS = [
+  'collider', 'colider', 'collision', 'hitbox', 'shadowmesh', 'shadow_mesh',
   'interior', 'seat', 'dash', 'steering', 'pedal', 'engine', 'engbay',
   'driveshaft', 'halfshaft', 'subframe', 'swaybar', 'tierod', 'transfercase',
   'transmission', 'fueltank', 'heatshield', 'intercooler', 'radiator',
