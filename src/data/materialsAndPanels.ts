@@ -101,6 +101,24 @@ export const VEHICLE_CATALOG: Record<string, VehicleProfile> = {
       'Pasos de rueda cuadriformes y alerón tipo ducktail integrado',
     ],
   },
+  peugeot_207: {
+    id: 'peugeot_207',
+    name: 'Peugeot 207 Compact',
+    brand: 'Peugeot',
+    year: 2012,
+    badge: 'Hatchback Urbano',
+    category: 'HATCHBACK',
+    lengthMeters: 4.03,
+    widthMeters: 1.75,
+    scaleFactor: 0.88,
+    model3dPath: '/models/peugeot_207.glb',
+    features: [
+      'Capot compacto con toma de aire frontal y ópticas rasgadas',
+      'Paragolpes envolvente delantero y guardabarros integrados',
+      'Puertas laterales limpias con espejos retrovisores aerodinámicos',
+      'Portón trasero hatchback y techo continuo de fácil cobertura',
+    ],
+  },
 };
 
 /* ==============================================================================

@@ -530,7 +530,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       }
 
       // 1. Toyota SW4 (Longitudinal X)
-      if (isXAxisLongitudinal) {
+      if (isXAxisLongitudinal && meshLowerName.includes('toyota_fortuner_')) {
         if (cx >= 0.05 && cx <= 1.40 && cz > 1.50 && Math.abs(cy) < 0.85) return 'hood';
         if (cx < 0.65 && cz < 1.50) return 'bumper_front';
         if (cx >= 0.40 && cx <= 1.70 && Math.abs(cy) > 0.65) {
@@ -549,7 +549,7 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
       }
 
       // 2. BMW M2 F87 (Longitudinal Y)
-      if (isYAxisLongitudinal) {
+      if (isYAxisLongitudinal && meshLowerName.includes('m2firby_')) {
         if (cz > 1.25 && Math.abs(cx) < 0.60) return 'roof';
         if (cz < 0.45 && maxZ < 0.52 && Math.abs(cx) > 0.60) return 'rocker_panels';
         if (cz < 0.40) return 'rocker_panels';
@@ -563,11 +563,30 @@ export const Vehicle3DShowroom: React.FC<Vehicle3DShowroomProps> = ({
         meshLowerName.includes('phong2sg1') ||
         matLowerName.includes('m2coupeg87');
 
-      // Generic zero-config fallback for any NEW future .glb model (normalized 0..1 coordinates)
+      // Universal zero-config fallback for ANY future .glb model (auto-handles X, Y, or Z longitudinal axes)
       if (!isKnownZModel) {
         const spanX = Math.max(dimX, 0.001);
         const spanY = Math.max(dimY, 0.001);
         const spanZ = Math.max(dimZ, 0.001);
+        if (isYAxisLongitudinal) {
+          // Z-up, +Y-forward, -X=Left/Conductor (standard Blender/GTA export like Peugeot 207)
+          const uCenter = -(((cx - minCoordX) / spanX) * 2 - 1);
+          const uSpan = ((maxX - minX) / spanX) * 2;
+          const vCenter = (cz - minCoordZ) / spanZ;
+          const wCenter = (cy - minCoordY) / spanY;
+          const wMin = (minY - minCoordY) / spanY;
+          const wMax = (maxY - minCoordY) / spanY;
+          return classifyNormalizedPanel(uCenter, vCenter, wCenter, wMin, wMax, uSpan);
+        }
+        if (isXAxisLongitudinal) {
+          const uCenter = -(((cy - minCoordY) / spanY) * 2 - 1);
+          const uSpan = ((maxY - minY) / spanY) * 2;
+          const vCenter = (cz - minCoordZ) / spanZ;
+          const wCenter = 1 - (cx - minCoordX) / spanX;
+          const wMin = 1 - (maxX - minCoordX) / spanX;
+          const wMax = 1 - (minX - minCoordX) / spanX;
+          return classifyNormalizedPanel(uCenter, vCenter, wCenter, wMin, wMax, uSpan);
+        }
         const uCenter = ((cx - minCoordX) / spanX) * 2 - 1;
         const uSpan = ((maxX - minX) / spanX) * 2;
         const vCenter = (cy - minCoordY) / spanY;

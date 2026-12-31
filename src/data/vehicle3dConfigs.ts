@@ -217,6 +217,7 @@ export const STANDARD_MATERIAL_KEYWORDS = {
     'paint_material',
     'ext_paint',
     'exterior_paint',
+    'primary',
     'coat',
   ],
   paintExclude: [
@@ -302,3 +303,4 @@ export function classifyNormalizedPanel(
 
   return wCenter >= 0.5 ? 'bumper_front' : 'bumper_rear';
 }
+

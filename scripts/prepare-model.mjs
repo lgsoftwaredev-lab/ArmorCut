@@ -32,8 +32,8 @@ const DISCARD_KEYWORDS = [
 
 const PROTECT_KEYWORDS = [
   'armorcut_', 'carpaint', 'car_paint', 'body_paint', 'body_color', 'paint',
-  'coat', 'glass', 'window', 'windshield', 'headlight', 'taillight', 'light',
-  'wheel', 'tire', 'tyre', 'rim',
+  'primary', 'coat', 'glass', 'window', 'windshield', 'headlight', 'taillight',
+  'light', 'wheel', 'tire', 'tyre', 'rim',
 ];
 
 function getStats(doc) {
@@ -207,3 +207,4 @@ main().catch((err) => {
   console.error(err);
   process.exit(1);
 });
+
